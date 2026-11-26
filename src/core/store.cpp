@@ -135,6 +135,7 @@ Store::Store(const QString &path, bool ro) : db(QSqlDatabase::addDatabase("QSQLI
         if (!columns.contains("font")) sql("ALTER TABLE pages ADD COLUMN font TEXT");
         if (!columns.contains("small_text")) sql("ALTER TABLE pages ADD COLUMN small_text INTEGER");
         if (!columns.contains("full_width")) sql("ALTER TABLE pages ADD COLUMN full_width INTEGER");
+        if (!columns.contains("line_spacing")) sql("ALTER TABLE pages ADD COLUMN line_spacing TEXT");
         // Favorites and recent visits: desktop-only, outside page revisions.
         sql("CREATE TABLE IF NOT EXISTS favorites(page_id TEXT PRIMARY KEY, position INTEGER NOT NULL)");
         sql("CREATE TABLE IF NOT EXISTS visits(page_id TEXT PRIMARY KEY, at TEXT NOT NULL)");
@@ -161,6 +162,7 @@ static Obj metadata(const QSqlQuery &q) {
     o["font"] = styled && !q.isNull("font") ? q.value("font").toString() : QStringLiteral("sans");
     o["small_text"] = styled && q.value("small_text").toInt() != 0;
     o["full_width"] = styled && q.value("full_width").toInt() != 0;
+    o["line_spacing"] = q.record().indexOf("line_spacing") >= 0 && !q.isNull("line_spacing") ? q.value("line_spacing").toString() : QStringLiteral("1");
     return o;
 }
 Obj Store::load(const QString &id) {
@@ -253,10 +255,12 @@ Obj Store::record(Obj p, const QString &actor, bool rewriteBlocks) {
         if (old.next()) before = old.value(0).toString();
     }
     const QString font = p["font"].toString();
-    sql("UPDATE pages SET parent_id=?,title=?,title_fold=?,position=?,revision=?,updated_at=?,deleted_at=?,icon=?,cover=?,font=?,small_text=?,full_width=? WHERE id=?",
+    const QString spacing = p.value("line_spacing").toString("1");
+    sql("UPDATE pages SET parent_id=?,title=?,title_fold=?,position=?,revision=?,updated_at=?,deleted_at=?,icon=?,cover=?,font=?,small_text=?,full_width=?,line_spacing=? WHERE id=?",
         {p["parent_id"].toVariant(),title,fold(title),p["position"].toInt(),revision,stamp,p["deleted_at"].toVariant(),
          p["icon"].isString() ? QVariant(p["icon"].toString()) : QVariant(),cover.isEmpty() ? QVariant() : QVariant(cover),
-         font.isEmpty() || font == "sans" ? QVariant() : QVariant(font),p["small_text"].toBool() ? 1 : 0,p["full_width"].toBool() ? 1 : 0,id});
+         font.isEmpty() || font == "sans" ? QVariant() : QVariant(font),p["small_text"].toBool() ? 1 : 0,p["full_width"].toBool() ? 1 : 0,
+         spacing.isEmpty() || spacing == "1" ? QVariant() : QVariant(spacing),id});
     if (rewriteBlocks) {
         sql("DELETE FROM blocks WHERE page_id=?",{id});
         int pos = 0;
@@ -402,7 +406,8 @@ Obj Store::mutate(const QString &name, const Obj &args, const QString &actor) {
         Obj p{{"id",id},{"title",args["title"]},{"created_at",stamp},{"deleted_at",QJsonValue::Null},
               {"icon",args.value("icon").isString() ? args["icon"] : QJsonValue(QJsonValue::Null)},
               {"cover",args.value("cover").isString() ? args["cover"] : QJsonValue(QJsonValue::Null)},
-              {"font",args.value("font").toString("sans")},{"small_text",args["small_text"].toBool()},{"full_width",args["full_width"].toBool()}};
+              {"font",args.value("font").toString("sans")},{"small_text",args["small_text"].toBool()},{"full_width",args["full_width"].toBool()},
+              {"line_spacing",args.value("line_spacing").toString("1")}};
         checkIcon(p["icon"]);
         assignParent(p,args["parent_id"]);
         Arr blocks;
@@ -415,10 +420,10 @@ Obj Store::mutate(const QString &name, const Obj &args, const QString &actor) {
     bool restore = name == "restore_page";
     auto p = checked(id,args["expected_revision"].toInt(),restore);
     if (name == "update_page") {
-        static const QStringList fields{"title","parent_id","icon","cover","font","small_text","full_width"};
+        static const QStringList fields{"title","parent_id","icon","cover","font","small_text","full_width","line_spacing"};
         if (std::none_of(fields.begin(),fields.end(),[&](const QString &f) { return args.contains(f); }))
             invalid("Indica un título, un destino, un icono, una portada o el aspecto del texto.");
-        for (const auto key : {"font","small_text","full_width"}) if (args.contains(key)) p[key] = args[key];
+        for (const auto key : {"font","small_text","full_width","line_spacing"}) if (args.contains(key)) p[key] = args[key];
         if (args.contains("title")) p["title"] = args["title"];
         if (args.contains("icon")) { checkIcon(args["icon"]); p["icon"] = args["icon"]; }
         if (args.contains("cover")) p["cover"] = args["cover"];
@@ -544,6 +549,7 @@ Obj Store::restoreRevision(const QString &id, int expected, int target) {
     p["font"] = snapshot.value("font").toString("sans");
     p["small_text"] = snapshot["small_text"].toBool();
     p["full_width"] = snapshot["full_width"].toBool();
+    p["line_spacing"] = snapshot.value("line_spacing").toString("1");
     if (p["cover"].toString().startsWith("photo:") && !sql("SELECT 1 FROM photos WHERE id=?",{p["cover"].toString().mid(6)}).next())
         p["cover"] = QJsonValue(QJsonValue::Null);
     auto parent = snapshot["parent_id"];

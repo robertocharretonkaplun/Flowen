@@ -14,7 +14,8 @@ Dialog {
     readonly property var sections: [
         {title: "Formato del texto", note: "con texto seleccionado", glyph: "bold", rows: [
             ["Negrita", ["Ctrl+B"]], ["Cursiva", ["Ctrl+I"]], ["Subrayado", ["Ctrl+U"]], ["Tachado", ["Ctrl+Shift+X"]],
-            ["Código en línea", ["Ctrl+E"]], ["Resaltar", ["Ctrl+Shift+H"]], ["Enlace", ["Ctrl+K"]]]},
+            ["Código en línea", ["Ctrl+E"]], ["Resaltar", ["Ctrl+Shift+H"]], ["Enlace", ["Ctrl+K"]],
+            ["Borrar formato", ["Ctrl+Espacio"]]]},
         {title: "Escribir y bloques", note: "", glyph: "text", rows: [
             ["Menú de bloques", ["/"]], ["Enlazar otra página", ["@","[["]], ["Bloque nuevo", ["Enter"]],
             ["Unir con el bloque de arriba (al inicio)", ["Retroceso"]], ["Meter o sacar un nivel", ["Tab","Shift+Tab"]],
@@ -24,7 +25,8 @@ Dialog {
             ["IA de la página: resumir, puntos clave, preguntas", ["Ctrl+Shift+A"]],
             ["Preguntar a Flowen sobre tus notas", ["Ctrl+Shift+P"]]]},
         {title: "Páginas y archivos", note: "", glyph: "pages", rows: [
-            ["Nueva página", ["Ctrl+N"]], ["Buscar páginas (sin texto seleccionado)", ["Ctrl+K"]], ["Guardar", ["Ctrl+S"]],
+            ["Nueva página", ["Ctrl+N"]], ["Buscar en la página", ["Ctrl+F"]], ["Buscar y reemplazar", ["Ctrl+H"]],
+            ["Siguiente o anterior coincidencia", ["F3","Shift+F3"]], ["Buscar páginas (sin texto seleccionado)", ["Ctrl+K"]], ["Guardar", ["Ctrl+S"]],
             ["Guardar como…", ["Ctrl+Shift+S"]], ["Conectores", ["Ctrl+,"]]]},
         {title: "Vista", note: "", glyph: "book", rows: [
             ["Edición", ["Ctrl+Shift+E"]], ["Modo lectura", ["Ctrl+Shift+R"]], ["Diseño de página", ["Ctrl+Shift+D"]],

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Dialogs as Native
+import "markdown.js" as Markdown
 
 ApplicationWindow {
     id: win
@@ -56,6 +57,10 @@ ApplicationWindow {
     property string pageFont: "sans"
     property bool pageSmall: false
     property bool pageWide: false
+    // Interlineado (Formato): "1", "1.15", "1.5" or "2", saved with the page; blocks space out with it too.
+    property string pageSpacing: "1"
+    readonly property real lineFactor: Number(pageSpacing) || 1
+    function setLineSpacing(value) { if (value !== pageSpacing) setPageLook("line_spacing",value) }
     readonly property string pageFamily: pageFont === "serif" ? "Georgia" : pageFont === "mono" ? Theme.mono : Theme.family
     // How pages are shown (the view buttons of the top bar, Ver): "edit"; "read", Modo lectura, where the
     // page cannot be changed and the tools around the text go away; or "page", Diseño de página, the page
@@ -86,8 +91,19 @@ ApplicationWindow {
     }
     function setPaper(value) { if (value === "letter" || value === "a4") { paper = value; backend.setPreference("paper",value) } }
     function setMargins(value) { if (["normal","narrow","wide"].indexOf(value) >= 0) { margins = value; backend.setPreference("margins",value) } }
-    readonly property int paperWidth: paper === "letter" ? 816 : 794
-    readonly property int paperHeight: paper === "letter" ? 1056 : 1123
+    // Orientación (vertical or horizontal), the number at the foot of each sheet and the page's title at its
+    // head (Formato and the paper button). Kept between sessions and used by PDF files too.
+    property string orientation: String(backend.preference("orientation","portrait")) === "landscape" ? "landscape" : "portrait"
+    property bool pageNumbers: String(backend.preference("pageNumbers","true")) !== "false"
+    property bool titleHeader: String(backend.preference("pageHeader","false")) === "true"
+    function setOrientation(value) { if (value === "portrait" || value === "landscape") { orientation = value; backend.setPreference("orientation",value) } }
+    function setPageNumbers(on) { pageNumbers = on; backend.setPreference("pageNumbers",on ? "true" : "false") }
+    function setTitleHeader(on) { titleHeader = on; backend.setPreference("pageHeader",on ? "true" : "false") }
+    onOrientationChanged: schedulePages()
+    readonly property int paperShort: paper === "letter" ? 816 : 794
+    readonly property int paperLong: paper === "letter" ? 1056 : 1123
+    readonly property int paperWidth: orientation === "landscape" ? paperLong : paperShort
+    readonly property int paperHeight: orientation === "landscape" ? paperShort : paperLong
     readonly property int marginX: margins === "narrow" ? 48 : margins === "wide" ? 192 : 96
     readonly property int marginY: margins === "narrow" ? 48 : 96
     readonly property int sheetGap: 24
@@ -183,6 +199,7 @@ ApplicationWindow {
         if (t.font && t.font !== "sans") look.font = t.font
         if (t.small_text) look.small_text = true
         if (t.full_width) look.full_width = true
+        if (t.line_spacing && t.line_spacing !== "1") look.line_spacing = t.line_spacing
         if (Object.keys(look).length) action("update_page",look); else flush()
         Qt.callLater(function() { const row = blockRepeater.itemAt(0); if (row) row.focusAt(-1) })
     }
@@ -330,6 +347,196 @@ ApplicationWindow {
     }
     // Scrolls so the block at `index` and what is just above it show; again while photos finish loading.
     function reveal(index) { revealTimer.index = index; revealTimer.left = 4; revealTimer.restart() }
+    // Buscar en la página (Ctrl+F) and Buscar y reemplazar (Ctrl+H), FindBar: every match of the open page
+    // (title included) and the current one. Matching ignores case and accents unless findCase is on; the
+    // folded text keeps its length, so positions are the editors' own. Highlights are drawn in findLayer,
+    // over the text, and follow edits, scrolling and resizing.
+    property bool findOpen: false
+    property bool replaceOpen: false
+    property string findQuery: ""
+    property bool findCase: false
+    property var findMatches: []          // [{index (-1 is the title), start, end}]
+    property int findCurrent: -1
+    property var findRects: []            // [{x, y, w, h, current}] in findLayer
+    function foldForFind(text) {
+        if (findCase) return text
+        let out = ""
+        for (let i = 0; i < text.length; ++i) out += text.charAt(i).toLowerCase().normalize("NFD").charAt(0)
+        return out
+    }
+    function findEditor(index) {
+        if (index < 0) return titleInput
+        const row = blockRepeater.itemAt(index)
+        return row && row.visible && row.editor ? row.editor : null
+    }
+    function openFind(replace) {
+        if (!currentId || settingsShown) return
+        // A selection on one line becomes what to look for, as in Google Docs.
+        const picked = textTarget && textTarget.selectedText ? textTarget.selectedText : ""
+        if (picked && picked.indexOf("\n") < 0 && picked.length <= 200) findQuery = picked
+        findOpen = true
+        if (replace) replaceOpen = true
+        searchPage()
+        Qt.callLater(function() { if (replace && findQuery) findBar.focusReplacement(); else findBar.focusQuery() })
+    }
+    // Esc: the bar goes and, with `select`, the current match stays selected in the page.
+    function closeFind(select) {
+        const m = findCurrent >= 0 ? findMatches[findCurrent] : null
+        findOpen = false; replaceOpen = false
+        findRects = []
+        if (!select || !m) return
+        if (m.index >= 0) { const row = blockRepeater.itemAt(m.index); if (row) row.focusEditor() }
+        else titleInput.forceActiveFocus()
+        const editor = findEditor(m.index)
+        if (editor) Qt.callLater(function() { editor.select(m.start,m.end) })
+    }
+    function searchPage() {
+        const query = findQuery
+        if (!findOpen || !query || !currentId) { findMatches = []; findCurrent = -1; findRects = []; return }
+        const needle = foldForFind(query), out = []
+        const scan = function(index, text) {
+            const hay = foldForFind(text)
+            for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle,at+needle.length))
+                out.push({index: index, start: at, end: at+needle.length})
+        }
+        scan(-1,titleInput.text)
+        for (let i = 0; i < blocks.count; ++i) {
+            const b = blocks.get(i)
+            if (b.kind === "image" || b.kind === "divider" || (outline[i] && outline[i].hidden)) continue
+            scan(i,b.body)
+        }
+        const before = findCurrent >= 0 && findCurrent < findMatches.length ? findMatches[findCurrent] : null
+        findMatches = out
+        // Stay on the same match (or the next one) while the text changes.
+        let current = out.length ? 0 : -1
+        if (before) {
+            const at = out.findIndex(m => m.index > before.index || (m.index === before.index && m.start >= before.start))
+            if (at >= 0) current = at
+        }
+        findCurrent = current
+        placeFindMarks()
+    }
+    function placeFindMarks() {
+        const rects = []
+        if (findOpen) for (let k = 0; k < findMatches.length && rects.length < 600; ++k) {
+            const m = findMatches[k], editor = findEditor(m.index)
+            if (!editor) continue
+            const a = editor.positionToRectangle(m.start), b = editor.positionToRectangle(m.end)
+            const from = editor.mapToItem(findLayer,a.x,a.y), to = editor.mapToItem(findLayer,b.x,b.y)
+            const current = k === findCurrent
+            if (Math.abs(a.y-b.y) < 2) rects.push({x: from.x, y: from.y, w: Math.max(3,to.x-from.x), h: a.height, current: current})
+            else {
+                // Across a line break: to the end of the first line, then from the start of the last.
+                const right = editor.mapToItem(findLayer,editor.width,a.y), left = editor.mapToItem(findLayer,0,b.y)
+                rects.push({x: from.x, y: from.y, w: Math.max(3,right.x-from.x), h: a.height, current: current})
+                rects.push({x: left.x, y: left.y, w: Math.max(3,to.x-left.x), h: b.height, current: current})
+            }
+        }
+        findRects = rects
+    }
+    function findStep(delta) {
+        if (!findMatches.length) return
+        findCurrent = (findCurrent+delta+findMatches.length) % findMatches.length
+        placeFindMarks()
+        revealMatch()
+    }
+    // Scrolls so the current match shows, a third of the way down the view.
+    function revealMatch() {
+        const m = findMatches[findCurrent], editor = m ? findEditor(m.index) : null, flick = pageScroll.contentItem
+        if (!editor || !flick) return
+        const r = editor.positionToRectangle(m.start), p = editor.mapToItem(flick.contentItem,r.x,r.y)
+        const view = pageScroll.availableHeight
+        if (p.y < flick.contentY+40 || p.y+r.height > flick.contentY+view-40)
+            flick.contentY = Math.max(0,Math.min(p.y-view/3,pageScroll.contentHeight-view))
+    }
+    // The spans of a block after `removed` characters at `start` became `added` (as notes::replaceSpans).
+    function shiftSpans(json, start, removed, added) {
+        const out = [], cut = start+removed, shift = added-removed
+        for (const s of JSON.parse(json || "[]")) {
+            let a = s.start, b = s.end
+            if (a >= cut) { a += shift; b += shift }
+            else if (b > start) {
+                const inherits = a <= start
+                a = inherits ? a : start+added
+                b = b >= cut ? b+shift : (inherits ? start+added : start)
+            }
+            if (a < b) out.push(Object.assign({}, s, {start: a, end: b}))
+        }
+        return JSON.stringify(out)
+    }
+    function applyReplacements(list, text) {
+        const byIndex = {}
+        for (const m of list) (byIndex[m.index] = byIndex[m.index] || []).push(m)
+        for (const key in byIndex) {
+            const index = Number(key), matches = byIndex[key].sort((a, b) => b.start-a.start)
+            if (index < 0) {
+                let title = titleInput.text
+                for (const m of matches) title = title.slice(0,m.start)+text+title.slice(m.end)
+                titleInput.text = title
+                continue
+            }
+            let body = blocks.get(index).body, spans = blocks.get(index).spans
+            for (const m of matches) {
+                body = body.slice(0,m.start)+text+body.slice(m.end)
+                spans = shiftSpans(spans,m.start,m.end-m.start,text.length)
+            }
+            blocks.setProperty(index,"spans",spans)
+            blocks.setProperty(index,"body",body)
+        }
+    }
+    function replaceCurrent(text) {
+        if (locked || findCurrent < 0 || findCurrent >= findMatches.length) return
+        rememberStructure()
+        applyReplacements([findMatches[findCurrent]],text)
+        markDirty(); commentTick++
+        searchPage()
+        revealMatch()
+    }
+    function replaceAll(text) {
+        if (locked || !findMatches.length) return
+        const count = findMatches.length
+        rememberStructure()
+        applyReplacements(findMatches,text)
+        markDirty(); commentTick++
+        searchPage()
+        toast(count === 1 ? "Se reemplazó 1 coincidencia." : "Se reemplazaron " + count + " coincidencias.")
+    }
+    Timer { id: findTimer; interval: 60; onTriggered: win.searchPage() }
+    onFindQueryChanged: findTimer.restart()
+    onFindCaseChanged: findTimer.restart()
+    onFindOpenChanged: findTimer.restart()
+    Connections { target: titleInput; function onTextChanged() { if (win.findOpen) findTimer.restart() } }
+    // Formato: what the menu does to the block being edited (editIndex) or to the selection.
+    readonly property bool blockReady: !settingsShown && !!currentId && !locked && editIndex >= 0 && editIndex < blocks.count
+    readonly property string blockKind: { structure; return blockReady ? blocks.get(editIndex).kind : "" }
+    readonly property int blockLevel: { structure; return blockReady ? (blocks.get(editIndex).level || 1) : 0 }
+    readonly property string blockAlign: { structure; return blockReady ? (blocks.get(editIndex).align || "") : "" }
+    function paragraphStyle(value) { if (blockReady) setKind(editIndex,value) }
+    function alignBlock(value) { if (blockReady) setBlockLook(editIndex,"align",value) }
+    function indentBlock(step) { if (blockReady) setIndent(editIndex,step) }
+    // minúsculas, MAYÚSCULAS or Tipo Título on the selection, keeping its styles (the title too).
+    function changeCase(mode) {
+        if (!textTarget || !textTarget.selectedText || locked || settingsShown) return
+        if (textTarget.formatter) { textTarget.formatter.changeCase(mode); return }
+        if (textTarget !== titleInput) return
+        const s = titleInput.selectionStart, e = titleInput.selectionEnd, part = titleInput.text.slice(s,e)
+        const done = mode === "upper" ? part.toLocaleUpperCase() : mode === "lower" ? part.toLocaleLowerCase()
+                   : part.toLocaleLowerCase().replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu,(m, a, b) => a + b.toLocaleUpperCase())
+        titleInput.text = titleInput.text.slice(0,s) + done + titleInput.text.slice(e)
+        titleInput.select(s,s+done.length)
+        markDirty()
+    }
+    // Borrar formato (Ctrl+Espacio): styles and colours of the selection (links and comments stay); with no
+    // selection, the block's alignment and colours.
+    function clearFormat() {
+        if (canFormat) { textTarget.formatter.clearStyles(); return }
+        if (!blockReady) return
+        const b = blocks.get(editIndex)
+        if (!b.align && !b.tint && !b.fill) return
+        rememberStructure()
+        blocks.setProperty(editIndex,"align",""); blocks.setProperty(editIndex,"tint",""); blocks.setProperty(editIndex,"fill","")
+        markDirty()
+    }
     // The ✦ of the top bar: AI over the whole open page (PageAssist). It reads the page as plain text and
     // its answers stay in the panel; «Insertar al final» is the only way they reach the page.
     property bool assistOpen: false
@@ -350,20 +557,20 @@ ApplicationWindow {
         flush()
         assistant.review({id: currentId, title: titleInput.text, text: pageText()},request,label)
     }
-    // An answer at the end of the page: a small heading with what was asked, then its lines.
+    // An answer at the end of the page: a heading named after what was asked, then the answer's Markdown as
+    // blocks (headings, lists, tasks, quotes, code) with its bold, italic and code. One undo step.
+    readonly property var insightTitles: ({"Resumir": "Resumen", "Puntos clave": "Puntos clave", "Pendientes": "Pendientes",
+                                           "Sugerencias": "Sugerencias", "Preguntas": "Preguntas"})
     function insertInsight(result) {
         if (!currentId || locked || !result) return false
         rememberStructure()
         const first = blocks.count
-        blocks.append(rowOf({type: "heading", level: 3, text: result.label}))
-        for (const line of result.answer.split("\n")) {
-            if (!line.trim()) continue
-            const bullet = /^\s*[-•]\s+/.test(line)
-            blocks.append(rowOf({type: bullet ? "list" : "paragraph", text: line.replace(/^\s*[-•]\s+/,"").trim()}))
-        }
+        const title = insightTitles[result.label] || result.label
+        blocks.append(rowOf({type: "heading", level: 2, text: title}))
+        for (const b of Markdown.blocks(result.answer)) blocks.append(rowOf(b))
         markDirty(); commentTick++
         reveal(first)
-        toast("Se añadió «" + result.label + "» al final de la página.")
+        toast("Se añadió «" + title + "» al final de la página.")
         return true
     }
     Timer {
@@ -444,7 +651,7 @@ ApplicationWindow {
             return c
         })
         const made = call("create_page",{title: (p.title + " (copia)").slice(0,240), parent_id: p.parent_id, icon: p.icon,
-                                         cover: p.cover, font: p.font || "sans", small_text: !!p.small_text, full_width: !!p.full_width,
+                                         cover: p.cover, font: p.font || "sans", small_text: !!p.small_text, full_width: !!p.full_width, line_spacing: p.line_spacing || "1",
                                          blocks: copies.slice(0,128)})
         if (!made) return ""
         // create_page takes 128 blocks at a time; the rest follow in order.
@@ -868,6 +1075,7 @@ ApplicationWindow {
     function markDirty() {
         dirty = true
         structure++
+        if (findOpen) findTimer.restart()
         if (!conflict) autosave.restart()
     }
     function flush() {
@@ -895,6 +1103,7 @@ ApplicationWindow {
         titleInput.text = p ? p.title : ""
         pageIcon = p && p.icon ? p.icon : ""; pageCover = p && p.cover ? p.cover : ""
         pageFont = p && p.font ? p.font : "sans"; pageSmall = !!(p && p.small_text); pageWide = !!(p && p.full_width)
+        pageSpacing = p && p.line_spacing ? p.line_spacing : "1"
         blocks.clear()
         if (p) for (const b of p.blocks) blocks.append(rowOf(b))
         if (!samePage) { undoStack = []; redoStack = []; undoDepth = 0; redoDepth = 0 }
@@ -1007,7 +1216,11 @@ ApplicationWindow {
     onClosing: function(close) { if (assistant.phase === "applying" || !flush()) close.accepted = false }
     Timer { id: autosave; interval: 750; onTriggered: win.flush() }
     Timer { interval: 1000; repeat: true; running: win.active && win.initialized; onTriggered: win.poll() }
-    Shortcut { sequence: StandardKey.Find; onActivated: win.focusSearch() }
+    // Ctrl+F finds in the open page (on Inicio, the page search); Ctrl+K is always the page search.
+    Shortcut { sequence: StandardKey.Find; onActivated: win.currentId && !win.settingsShown ? win.openFind(false) : win.focusSearch() }
+    Shortcut { sequence: "Ctrl+H"; enabled: !!win.currentId && !win.settingsShown; onActivated: win.openFind(true) }
+    Shortcut { sequences: [StandardKey.FindNext]; enabled: win.findOpen; onActivated: win.findStep(1) }
+    Shortcut { sequences: [StandardKey.FindPrevious]; enabled: win.findOpen; onActivated: win.findStep(-1) }
     Shortcut { sequence: "F1"; onActivated: win.openHelp() }
     function openAsk() { if (flush()) workspaceTabs.currentIndex = 3 }
     RowLayout {
@@ -1128,6 +1341,13 @@ ApplicationWindow {
                             UiMenuItem { text: "Serif"; checkable: true; checked: win.pageFont === "serif"; onTriggered: win.setPageLook("font","serif") }
                             UiMenuItem { text: "Mono"; checkable: true; checked: win.pageFont === "mono"; onTriggered: win.setPageLook("font","mono") }
                         }
+                        UiMenu {
+                            title: "Interlineado"; glyph: "list"
+                            UiMenuItem { text: "Sencillo"; marked: win.pageSpacing === "1"; onTriggered: win.setLineSpacing("1") }
+                            UiMenuItem { text: "1,15"; marked: win.pageSpacing === "1.15"; onTriggered: win.setLineSpacing("1.15") }
+                            UiMenuItem { text: "1,5"; marked: win.pageSpacing === "1.5"; onTriggered: win.setLineSpacing("1.5") }
+                            UiMenuItem { text: "Doble"; marked: win.pageSpacing === "2"; onTriggered: win.setLineSpacing("2") }
+                        }
                         UiMenuItem { glyph: "text"; text: "Texto pequeño"; checkable: true; checked: win.pageSmall; onTriggered: win.setPageLook("small_text",!win.pageSmall) }
                         UiMenuItem { glyph: "expand"; text: "Ancho completo"; checkable: true; checked: win.pageWide; onTriggered: win.setPageLook("full_width",!win.pageWide) }
                         UiMenuItem { glyph: "bookmark"; text: "Guardar como plantilla…"; onTriggered: { templateName.text = titleInput.text; templateDialog.open() } }
@@ -1175,40 +1395,46 @@ ApplicationWindow {
                 id: pageScroll; visible: !win.settingsShown && !!win.currentId; Layout.fillWidth: true; Layout.fillHeight: true
                 clip: true
                 // Diseño de página: the desk scrolls sideways when the sheet is wider than the window.
-                contentWidth: win.paged ? Math.max(availableWidth,win.paperWidth+2*win.deskMargin+(withRail && railFits ? 332 : 0)) : availableWidth
+                contentWidth: win.paged ? Math.max(availableWidth,win.paperWidth+2*win.deskMargin+(withRail && railFits ? 332 : 0)+assistRoom) : availableWidth
                 contentHeight: Math.max(win.paged ? sheets.y+sheets.height+win.deskMargin : pageColumn.y+pageColumn.implicitHeight,
                                         rail.visible && !rail.floating ? pageColumn.y+rail.contentBottom+40 : 0)
                 // With comments, the text column narrows to leave a 300 px margin for the cards (as in Google Docs).
                 readonly property int gutter: win.width >= 1150 ? 148 : 72
+                // The ✦ panel takes its room at the right while the page still fits beside it (as Gemini in Google
+                // Docs): the text moves aside and nothing is covered. In a narrow window it floats over the page.
+                readonly property int assistRoom: pageAssist.open && availableWidth-pageAssist.width-24 >= (win.paged ? win.paperWidth+2*win.deskMargin : 560)
+                                                  ? pageAssist.width+24 : 0
+                readonly property real layoutWidth: availableWidth-assistRoom
                 readonly property bool withRail: rail.threads.length > 0 || !!win.commentDraft
-                readonly property bool railFits: win.paged ? availableWidth-win.paperWidth-2*win.deskMargin-332 >= 0
-                                                           : availableWidth-gutter-332 >= 460
+                readonly property bool railFits: win.paged ? layoutWidth-win.paperWidth-2*win.deskMargin-332 >= 0
+                                                           : layoutWidth-gutter-332 >= 460
                 background: Rectangle { color: win.paged ? Theme.desk : "transparent" }
                 onVisibleChanged: if (visible) win.schedulePages()
                 PageCover {
                     id: pageCoverItem; objectName: "pageCover"
                     visible: !win.paged && !!win.pageCover
-                    page: win; width: pageScroll.availableWidth; height: 200
+                    page: win; width: pageScroll.layoutWidth; height: 200
                     onUploadRequested: coverDialog.open()
                 }
                 PaperSheets {
                     id: sheets; objectName: "paperSheets"
                     visible: win.paged
-                    x: Math.max(win.deskMargin,Math.round((pageScroll.availableWidth-width-(pageScroll.withRail && pageScroll.railFits ? 332 : 0))/2))
+                    x: Math.max(win.deskMargin,Math.round((pageScroll.layoutWidth-width-(pageScroll.withRail && pageScroll.railFits ? 332 : 0))/2))
                     y: win.deskMargin
-                    count: win.sheetCount; gap: win.sheetGap; bottomMargin: win.marginY
+                    count: win.sheetCount; gap: win.sheetGap; bottomMargin: win.marginY; topMargin: win.marginY
+                    numbers: win.pageNumbers; header: win.titleHeader ? titleInput.text : ""
                     paperWidth: win.paperWidth; paperHeight: win.paperHeight
                 }
                 ColumnLayout {
                     id: pageColumn
                     y: win.paged ? sheets.y+win.marginY : win.pageCover ? (win.pageIcon ? 156 : 200) : 0
                     x: win.paged ? sheets.x+win.marginX
-                       : pageScroll.withRail && pageScroll.railFits ? Math.round((pageScroll.availableWidth-width-332)/2) : Math.round((pageScroll.availableWidth-width)/2)
+                       : pageScroll.withRail && pageScroll.railFits ? Math.round((pageScroll.layoutWidth-width-332)/2) : Math.round((pageScroll.layoutWidth-width)/2)
                     width: win.paged ? win.paperWidth-2*win.marginX
-                           : Math.min(win.pageWide ? 1600 : 780, pageScroll.availableWidth-pageScroll.gutter-(pageScroll.withRail && pageScroll.railFits ? 332 : 0))
-                    spacing: 9
-                    onHeightChanged: { rail.schedule(); win.schedulePages() }
-                    onWidthChanged: { rail.schedule(); win.schedulePages() }
+                           : Math.min(win.pageWide ? 1600 : 780, pageScroll.layoutWidth-pageScroll.gutter-(pageScroll.withRail && pageScroll.railFits ? 332 : 0))
+                    spacing: Math.round(9+(win.lineFactor-1)*10)
+                    onHeightChanged: { rail.schedule(); win.schedulePages(); if (win.findOpen) findTimer.restart() }
+                    onWidthChanged: { rail.schedule(); win.schedulePages(); if (win.findOpen) findTimer.restart() }
                     Item { Layout.preferredHeight: win.paged ? 0 : win.pageCover ? (win.pageIcon ? 0 : 20) : Math.min(94,win.height*0.1) }
                     PageHeader { id: pageHeader; Layout.fillWidth: true; page: win; picker: emojiPicker; titleHovered: titleArea.hovered || titleInput.activeFocus }
                     Label { visible: win.location !== "Biblioteca" && !win.deleted; text: win.location; color: Theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
@@ -1314,18 +1540,34 @@ ApplicationWindow {
                             onLookRequested: function(role, value) { win.setBlockLook(index,role,value) }
                             onPhotoAction: function(name) { win.photoAction(index,name) }
                             onDuplicateRequested: win.duplicateBlock(index)
-                            pageFont: win.pageFont; smallText: win.pageSmall
+                            pageFont: win.pageFont; smallText: win.pageSmall; lineSpacing: win.lineFactor
                         }
                     }
                     UiButton { visible: win.deleted; primary: true; text: "Restaurar página"; onClicked: if (win.action("restore_page")) { win.trashMode = false; win.refreshNavigation() } }
                     Item { Layout.preferredHeight: win.paged ? 0 : 28 }
+                }
+                // Find highlights, over the text: every match, and the current one stronger.
+                Item {
+                    id: findLayer; objectName: "findLayer"
+                    width: pageScroll.contentWidth; height: pageScroll.contentHeight; z: 3
+                    visible: win.findOpen
+                    Repeater {
+                        model: win.findRects
+                        delegate: Rectangle {
+                            required property var modelData
+                            x: modelData.x-1; y: modelData.y; width: modelData.w+2; height: modelData.h; radius: 3
+                            color: modelData.current ? Qt.rgba(Theme.accent.r,Theme.accent.g,Theme.accent.b,0.42)
+                                                     : Qt.rgba(Theme.favorite.r,Theme.favorite.g,Theme.favorite.b,0.30)
+                            border.width: modelData.current ? 1 : 0; border.color: Theme.accent
+                        }
+                    }
                 }
                 CommentRail {
                     id: rail; objectName: "commentRail"
                     floating: !pageScroll.railFits
                     width: 300
                     // Next to the text, or in Diseño de página next to the sheet (as Word's comment margin).
-                    x: floating ? pageScroll.availableWidth-width-16 : win.paged ? sheets.x+sheets.width+24 : pageColumn.x+pageColumn.width+32
+                    x: floating ? pageScroll.layoutWidth-width-16 : win.paged ? sheets.x+sheets.width+24 : pageColumn.x+pageColumn.width+32
                     y: pageColumn.y; height: pageColumn.height; z: 5
                     // Modo lectura shows the text alone, as Word's reading view.
                     threads: win.reading ? [] : win.pageComments
@@ -1466,7 +1708,7 @@ ApplicationWindow {
             win.info(created ? "Contenido insertado." : "Cambio aplicado.")
         }
     }
-    onCurrentIdChanged: if (composer.active) composer.close()
+    onCurrentIdChanged: { if (composer.active) composer.close(); if (findOpen) findTimer.restart() }
     Native.FileDialog { id: cliDialog; title: "Elegir ejecutable de Codex"; nameFilters: ["Ejecutable de Windows (*.exe)"]; onAccepted: win.assistant.setExecutable(selectedFile) }
     Native.FileDialog {
         id: claudeDialog; title: "Elegir ejecutable de Claude Code"; nameFilters: ["Claude Code (claude.exe claude.cmd)","Ejecutable de Windows (*.exe *.cmd)"]
@@ -1553,6 +1795,17 @@ ApplicationWindow {
         headings: win.headings
         onChosen: function(index) { win.goToBlock(index) }
     }
+    // Buscar / reemplazar, at the top of the page's own room (left of the ✦ panel when it is docked).
+    FindBar {
+        id: findBar; objectName: "findBar"
+        readonly property real areaX: pageScroll.parent.x+pageScroll.x
+        readonly property real areaY: pageScroll.parent.y+pageScroll.y
+        available: pageScroll.layoutWidth
+        x: areaX+Math.max(16,Math.round((pageScroll.layoutWidth-width)/2)); y: areaY+10; z: 28
+        height: implicitHeight
+        visible: win.findOpen && !win.settingsShown && !!win.currentId && pageScroll.visible
+        workspace: win
+    }
     // The ✦ panel, at the top right of the page area (above the comment cards), as Gemini in Google Docs.
     PageAssist {
         id: pageAssist; objectName: "pageAssist"
@@ -1560,7 +1813,9 @@ ApplicationWindow {
         readonly property real areaY: pageScroll.parent.y+pageScroll.y
         x: areaX+pageScroll.width-width-16; y: areaY+12; z: 27
         height: Math.min(implicitHeight,pageScroll.height-24)
-        visible: win.assistOpen && !win.settingsShown && !!win.currentId && pageScroll.visible
+        open: win.assistOpen && !win.settingsShown && !!win.currentId
+        available: pageScroll.width
+        visible: open && pageScroll.visible
         assistant: win.assistant; workspace: win
         onCloseRequested: win.assistOpen = false
     }
@@ -1641,7 +1896,8 @@ ApplicationWindow {
         nameFilters: win.fileAction === "backup" ? ["Biblioteca SQLite (*.sqlite3)"] : ["Markdown (*.md)","Documento PDF (*.pdf)","Página HTML (*.html)","Texto plano (*.txt)"]
         onAccepted: {
             // A PDF comes out on the paper and with the margins of Diseño de página.
-            const a = {id:win.currentId,url:selectedFile.toString(),paper:win.paper,margins:win.margins}
+            const a = {id:win.currentId,url:selectedFile.toString(),paper:win.paper,margins:win.margins,orientation:win.orientation,
+                       page_numbers:win.pageNumbers,header:win.titleHeader ? titleInput.text : "",line_spacing:win.pageSpacing}
             if (win.fileAction === "draft") { a.title = titleInput.text; a.blocks = win.draft() }
             if (win.call(win.fileAction,a)) {
                 if (!win.dirty) win.info("Archivo guardado.")

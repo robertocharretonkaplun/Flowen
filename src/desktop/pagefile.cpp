@@ -6,7 +6,10 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QColor>
+#include <QFont>
 #include <QPageLayout>
+#include <QPainter>
 #include <QPdfWriter>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -217,6 +220,7 @@ static void printable(notes::Store &store,const Obj &page,QSaveFile &file) {
     // or "wide" as in Word); otherwise A4 with 16 mm all round.
     const QString paper = page["paper"].toString(), margins = page["margins"].toString();
     writer.setPageSize(QPageSize(paper == "letter" ? QPageSize::Letter : QPageSize::A4));
+    writer.setPageOrientation(page["orientation"].toString() == "landscape" ? QPageLayout::Landscape : QPageLayout::Portrait);
     const bool chosen = margins == "normal" || margins == "narrow" || margins == "wide";
     const double side = !chosen ? 16 : margins == "narrow" ? 12.7 : margins == "wide" ? 50.8 : 25.4;
     const double edge = !chosen ? 16 : margins == "narrow" ? 12.7 : 25.4;
@@ -245,8 +249,31 @@ static void printable(notes::Store &store,const Obj &page,QSaveFile &file) {
         html += QString("<p align=\"%4\"><img src=\"%1\" width=\"%2\" height=\"%3\"></p>").arg(resource.toString()).arg(display.width()).arg(display.height()).arg(align);
         if (!b["text"].toString().isEmpty()) html += "<p align=\""+align+"\"><i>"+htmlText(b["text"].toString())+"</i></p>";
     }
+    // The page's Interlineado on every paragraph.
+    const double spacing = page.value("line_spacing").toString("1").toDouble();
+    if (spacing > 1.0) doc.setDefaultStyleSheet(QString("p, li, blockquote, pre, h1, h2, h3 { line-height: %1%; }").arg(qRound(spacing*100)));
     doc.setHtml(html);
-    doc.print(&writer);
+    // Numbers at the foot and the title at the head of each sheet, as Diseño de página shows them.
+    const bool numbered = page["page_numbers"].toBool();
+    const QString header = page["header"].toString().trimmed();
+    if (!numbered && header.isEmpty()) doc.print(&writer);
+    else {
+        QPainter painter(&writer);
+        const QMarginsF edge = writer.pageLayout().marginsPixels(96);
+        QFont small = doc.defaultFont();
+        small.setPixelSize(11);
+        for (int i = 0; i < doc.pageCount(); ++i) {
+            if (i) writer.newPage();
+            painter.save();
+            painter.translate(0,-i*area.height());
+            doc.drawContents(&painter,QRectF(0,i*area.height(),area.width(),area.height()));
+            painter.restore();
+            painter.setFont(small);
+            painter.setPen(QColor("#8A8A8A"));
+            if (numbered) painter.drawText(QRectF(0,area.height(),area.width(),edge.bottom()),Qt::AlignCenter,QString::number(i+1));
+            if (!header.isEmpty()) painter.drawText(QRectF(0,-edge.top(),area.width(),edge.top()),Qt::AlignCenter,header);
+        }
+    }
     if (file.pos() <= 0 || file.error() != QFileDevice::NoError) fail("No se pudo generar el PDF.");
 }
 void save(notes::Store &store,const Obj &page,const QString &path) {
@@ -258,10 +285,12 @@ void save(notes::Store &store,const Obj &page,const QString &path) {
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) fail("No se pudo abrir el archivo de destino.");
     QString title = titled(page);
+    // The page's Interlineado (1, 1.15, 1.5 or 2) on the HTML's text.
+    const QString lineHeight = QString::number(1.55*qMax(1.0,page.value("line_spacing").toString("1").toDouble()),'f',2);
     if (pdf) printable(store,page,file);
     else {
         if (html) write(file,("<!doctype html><html lang=\"es\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>"+
-            title.toHtmlEscaped()+"</title><style>body{max-width:48rem;margin:3rem auto;padding:0 1rem;font:1.1rem/1.55 system-ui;color:#202020}figure{margin:1rem 0}img{max-width:100%;height:auto}figcaption{color:#555}blockquote{margin:0;padding-left:1rem;border-left:3px solid #202020}pre{background:#f4f4f2;padding:12px;border-radius:6px;overflow:auto}</style><body><h1>"+htmlText(title)+"</h1>\n").toUtf8());
+            title.toHtmlEscaped()+"</title><style>body{max-width:48rem;margin:3rem auto;padding:0 1rem;font:1.1rem/"+lineHeight+" system-ui;color:#202020}figure{margin:1rem 0}img{max-width:100%;height:auto}figcaption{color:#555}blockquote{margin:0;padding-left:1rem;border-left:3px solid #202020}pre{background:#f4f4f2;padding:12px;border-radius:6px;overflow:auto}</style><body><h1>"+htmlText(title)+"</h1>\n").toUtf8());
         else write(file,((md ? "# "+title : title)+"\n\n").toUtf8());
         const auto blocks = page["blocks"].toArray();
         const auto numbers = numbering(blocks);

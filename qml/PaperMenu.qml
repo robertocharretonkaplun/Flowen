@@ -15,4 +15,10 @@ UiMenu {
     UiMenuItem { objectName: "margins-normal"; text: "Márgenes normales    2,54 cm"; marked: menu.workspace.margins === "normal"; onTriggered: menu.workspace.setMargins("normal") }
     UiMenuItem { objectName: "margins-narrow"; text: "Márgenes estrechos    1,27 cm"; marked: menu.workspace.margins === "narrow"; onTriggered: menu.workspace.setMargins("narrow") }
     UiMenuItem { objectName: "margins-wide"; text: "Márgenes anchos    5,08 cm"; marked: menu.workspace.margins === "wide"; onTriggered: menu.workspace.setMargins("wide") }
+    UiMenuSeparator {}
+    UiMenuItem { objectName: "orientation-portrait"; text: "Vertical"; marked: menu.workspace.orientation === "portrait"; onTriggered: menu.workspace.setOrientation("portrait") }
+    UiMenuItem { objectName: "orientation-landscape"; text: "Horizontal"; marked: menu.workspace.orientation === "landscape"; onTriggered: menu.workspace.setOrientation("landscape") }
+    UiMenuSeparator {}
+    UiMenuItem { objectName: "pageNumbersItem"; text: "Números de página"; marked: menu.workspace.pageNumbers; onTriggered: menu.workspace.setPageNumbers(!menu.workspace.pageNumbers) }
+    UiMenuItem { objectName: "pageHeaderItem"; text: "Título en el encabezado"; marked: menu.workspace.titleHeader; onTriggered: menu.workspace.setTitleHeader(!menu.workspace.titleHeader) }
 }

@@ -38,6 +38,8 @@ En Diseño de página, el botón **Carta** (o **A4**) elige el papel y los márg
 | Márgenes estrechos | 1,27 cm |
 | Márgenes anchos | 2,54 cm arriba y abajo, 5,08 cm a los lados |
 
+En el mismo menú (y en **Formato**) eliges la **orientación** vertical u horizontal, si cada hoja lleva su **número** al pie y si muestra el **título de la página** en el encabezado. Flowen recuerda estas opciones y el PDF sale igual.
+
 Flowen no corta un párrafo entre dos hojas: si un bloque es más alto que una hoja entera, se queda donde está y puede pasar al margen.
 
 ![Diseño de página: hojas Carta con márgenes y número de página](capturas/diseno-pagina.png)
@@ -126,7 +128,30 @@ El botón **✦**, junto a la estrella de la barra superior (o **Ctrl+Shift+A**)
 
 ![IA de la página: el panel con el resumen de la página abierta](capturas/ia-pagina.png)
 
-Las respuestas aparecen en el panel, la más reciente arriba, y **no cambian la página**. Cada una se puede **Copiar**, quitar o, si la quieres en el documento, **Insertar al final**: se añade como un encabezado con lo que pediste y sus líneas, y se deshace con **Ctrl+Z**. En Modo lectura no se inserta nada. Las respuestas de cada página se guardan mientras Flowen está abierto. Elige Claude o Codex en el mismo panel; el uso aparece en **Uso** como «IA de la página».
+Las respuestas aparecen en el panel, la más reciente arriba, con formato (títulos, **negritas**, listas y tareas), y **no cambian la página**. Si la ventana tiene sitio, la página se corre a la izquierda para dejarle espacio al panel, como en Google Docs; en una ventana estrecha flota encima. Arrastra su borde izquierdo para hacerlo más ancho o más estrecho (doble clic lo devuelve a su ancho); Flowen lo recuerda. Cada una se puede **Copiar** (con su formato), quitar o, si la quieres en el documento, **Insertar al final**: se añade bajo un encabezado («Resumen», «Pendientes»…) como bloques con su estilo (encabezados, listas, tareas, citas, código y negritas), y se deshace con **Ctrl+Z**. En Modo lectura no se inserta nada. Las respuestas de cada página se guardan mientras Flowen está abierto. Elige Claude o Codex en el mismo panel; el uso aparece en **Uso** como «IA de la página».
+
+## Buscar y reemplazar en la página
+
+**Ctrl+F** (o **Edición → Buscar en la página**) abre una barra arriba de la página que busca en el título y en todos los bloques, sin importar mayúsculas ni acentos («disenar» encuentra «Diseñar»). Resalta todas las coincidencias y la actual con más fuerza, y muestra cuántas hay («2 de 5»). **Intro** y **Mayús+Intro** (o **F3** y **Mayús+F3**) pasan a la siguiente o la anterior. **Aa** busca con mayúsculas, minúsculas y acentos exactos. **Esc** cierra la barra y deja seleccionada la coincidencia actual en la página.
+
+![Buscar y reemplazar: la barra con la coincidencia actual y las demás resaltadas](capturas/buscar.png)
+
+**Ctrl+H** (o **Edición → Buscar y reemplazar**) añade la fila de reemplazo: **Reemplazar** cambia la coincidencia actual y **Todo** cambia todas a la vez. Los estilos y comentarios del texto se conservan, y todo el reemplazo se deshace con un solo **Ctrl+Z** (el título no vuelve atrás con Ctrl+Z). En Modo lectura solo se busca. **Ctrl+K** sigue buscando páginas en la barra lateral.
+
+## Menú Formato
+
+**Formato**, en la barra de menús, reúne lo que se hace con el texto y la página, como en Google Docs:
+
+| Opción | Qué hace |
+| --- | --- |
+| Texto | Negrita, cursiva, subrayado, tachado, código, resaltado, superíndice y enlace del texto seleccionado. |
+| Mayúsculas y minúsculas | minúsculas, MAYÚSCULAS o Tipo Título en la selección, sin perder su formato. |
+| Estilos de párrafo | Texto normal, Encabezado 1, 2 o 3, cita, nota destacada, bloque de código o desplegable para el bloque donde escribes. |
+| Alinear y aplicar sangría | Izquierda, centro, derecha o justificado, y más o menos sangría (Tab y Mayús+Tab). |
+| Interlineado | Sencillo, 1,15, 1,5 o doble para toda la página. Se guarda con ella, separa también los bloques y se aplica al exportar a PDF y HTML. |
+| Viñetas y numeración | Lista con viñetas, numerada o de tareas. |
+| Diseño de página, orientación, números y encabezado | Ver la página en hojas; hojas verticales u horizontales; número al pie de cada hoja; el título de la página en el encabezado. Lo mismo sale en el PDF. |
+| Borrar formato (**Ctrl+Espacio**) | Quita estilos y colores de la selección (los enlaces y comentarios se quedan); sin selección, la alineación y los colores del bloque. |
 
 ## Icono y portada
 

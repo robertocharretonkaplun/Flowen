@@ -59,6 +59,7 @@ El instalador aún no tiene firma digital, así que Windows puede mostrar «Wind
 | Escribir con IA | **Ctrl+J**, o **Espacio** en un párrafo vacío |
 | Preguntar sobre tus notas | **Ctrl+Shift+P** |
 | Cambiar entre Edición, Lectura y Diseño de página | **Ctrl+Shift+E**, **R** o **D** |
+| Buscar o reemplazar en la página | **Ctrl+F** o **Ctrl+H** |
 | Ver todos los atajos | **F1** |
 
 ## Conecta Claude o Codex

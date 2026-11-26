@@ -26,7 +26,7 @@ qt_add_resources(flowen views PREFIX "/" FILES qml/Main.qml qml/qmldir qml/Theme
     qml/PlanLimitsView.qml qml/UsageButton.qml qml/SlashMenu.qml
     qml/EmojiPicker.qml qml/PageIcon.qml qml/PageHeader.qml qml/PageCover.qml qml/PageMenu.qml
     qml/SidebarSection.qml qml/RecentCards.qml qml/EngineMark.qml qml/TemplateStrip.qml qml/AskPage.qml qml/UiMenu.qml qml/UiMenuItem.qml qml/UiMenuSeparator.qml qml/PageOutline.qml qml/Sidebar.qml
-    qml/ViewSwitch.qml qml/PaperSheets.qml qml/PaperMenu.qml qml/HelpDialog.qml qml/AboutDialog.qml qml/PageAssist.qml
+    qml/ViewSwitch.qml qml/PaperSheets.qml qml/PaperMenu.qml qml/HelpDialog.qml qml/AboutDialog.qml qml/PageAssist.qml qml/markdown.js qml/FindBar.qml
     assets/brand/ao-lockup-white.png assets/brand/ao-lockup-ink.png
     assets/flowen-64.png assets/flowen-256.png)
 # Windows file details (product, version, publisher) and the icon of both programs; the installer
@@ -56,7 +56,9 @@ if(BUILD_TESTING)
   qt_add_resources(editor_test test_glyphs PREFIX "/glyphs" BASE assets/glyphs FILES ${GLYPH_FILES})
   target_compile_definitions(editor_test PRIVATE UI_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/qml")
   add_test(NAME editor_y_recuperacion COMMAND editor_test -platform offscreen)
-  set_tests_properties(contrato_mcp editor_y_recuperacion PROPERTIES TIMEOUT 60)
+  set_tests_properties(contrato_mcp PROPERTIES TIMEOUT 60)
+  # The UI flows open a real window each; together they take a minute or two.
+  set_tests_properties(editor_y_recuperacion PROPERTIES TIMEOUT 240)
   set_tests_properties(editor_y_recuperacion PROPERTIES ENVIRONMENT "QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
   add_dependencies(editor_test notas-mcp)
   if(WIN32)

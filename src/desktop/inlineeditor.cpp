@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QQmlEngine>
 #include <QQuickTextDocument>
 #include <QRegularExpression>
@@ -139,6 +140,28 @@ void InlineEditor::restyle() {
         loading = false;
     }
 }
+void InlineEditor::setLineHeight(int percent) {
+    percent = qBound(80,percent,300);
+    if (spacing == percent) return;
+    spacing = percent;
+    space();
+    emit lineHeightChanged();
+}
+// The page's line spacing on every line of the block; like the colours, it is not an edit of the text.
+void InlineEditor::space() {
+    auto *d = doc();
+    if (!d) return;
+    loading = true;
+    const bool undo = d->isUndoRedoEnabled();
+    d->setUndoRedoEnabled(false);
+    QTextCursor cursor(d);
+    cursor.select(QTextCursor::Document);
+    QTextBlockFormat format;
+    format.setLineHeight(spacing,QTextBlockFormat::ProportionalHeight);
+    cursor.mergeBlockFormat(format);
+    d->setUndoRedoEnabled(undo);
+    loading = false;
+}
 void InlineEditor::setSelectionStart(int value) {
     if (from == value) return;
     from = value;
@@ -214,6 +237,7 @@ void InlineEditor::load(const QString &text, const QString &spans) {
     }
     d->setUndoRedoEnabled(true);
     loading = false;
+    if (spacing != 100) space();
     refresh();
 }
 QString InlineEditor::text() const {
@@ -376,6 +400,31 @@ void InlineEditor::toggle(int style) {
     if (!style || list.isEmpty()) return;
     const bool all = std::all_of(list.begin(),list.end(),[&](const Piece &p) { return (p.style & style) == style; });
     rewrite([&](Piece &p) { p.style = all ? p.style & ~style : p.style | style; });
+}
+void InlineEditor::changeCase(const QString &mode) {
+    auto *d = doc();
+    const auto list = pieces(from,to);
+    if (!d || list.isEmpty() || (mode != "lower" && mode != "upper" && mode != "title")) return;
+    const QLocale locale;
+    // Title case starts each word in capitals; a word may begin in an earlier piece.
+    bool wordStart = from == 0 || !d->characterAt(from-1).isLetterOrNumber();
+    QTextCursor cursor(d);
+    cursor.beginEditBlock();
+    for (const auto &p : list) {
+        cursor.setPosition(p.start);
+        cursor.setPosition(p.end,QTextCursor::KeepAnchor);
+        const QString before = cursor.selectedText();
+        QString after;
+        if (mode == "lower") after = locale.toLower(before);
+        else if (mode == "upper") after = locale.toUpper(before);
+        else for (const QChar c : before) {
+            after += wordStart ? locale.toUpper(QString(c)) : locale.toLower(QString(c));
+            wordStart = !c.isLetterOrNumber() && c != QChar(0x2019) && c != '\'';
+        }
+        if (after != before) cursor.insertText(after,cursor.charFormat());
+    }
+    cursor.endEditBlock();
+    refresh();
 }
 void InlineEditor::clearStyles() {
     rewrite([](Piece &p) { p.style = 0; p.color.clear(); p.background.clear(); });

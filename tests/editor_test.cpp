@@ -2103,6 +2103,25 @@ private slots:
         auto *panel = find("pageAssist");
         auto *star = find("favoriteButton");
         QVERIFY(panel->mapToScene(QPointF(panel->width(),0)).x() > star->mapToScene(QPointF(0,0)).x());
+        // With room, the page moves aside for the panel; nothing is covered.
+        QTRY_VERIFY(js("pageScroll.assistRoom").toInt() > 0);
+        QVERIFY(js("pageColumn.x+pageColumn.width").toDouble() <= js("pageScroll.layoutWidth").toDouble());
+        // Its left edge drags wider; the width is kept for next time.
+        const double before = panel->width();
+        auto *edge = find("pageAssistEdge");
+        const QPoint grip = centre(edge);
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,grip);
+        for (int k = 1; k <= 8; ++k) QTest::mouseMove(window,grip-QPoint(10*k,0),10);
+        QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,grip-QPoint(80,0));
+        QTRY_VERIFY(panel->width() > before+40);
+        QCOMPARE(editor.preference("assistWidth").toInt(),qRound(panel->width()));
+        // In a narrow window it floats over the page instead, and fits.
+        window->resize(980,820);
+        QTRY_COMPARE(js("pageScroll.assistRoom").toInt(),0);
+        QTRY_VERIFY(panel->width() <= js("pageScroll.width").toDouble()-32+1);
+        window->resize(1400,900);
+        QTRY_VERIFY(js("pageScroll.assistRoom").toInt() > 0);
+        js("pageAssist.preferredWidth = 384"); editor.setPreference("assistWidth",384);
         // The page goes as plain text: headings, lists and tasks keep their marks.
         QCOMPARE(js("pageText()").toString(),QString::fromUtf8(
             "El blockout es una etapa temprana del diseño de niveles.\n## Por qué importa\n- Probar la escala y el flujo del jugador\n[ ] Grabar el video"));
@@ -2133,11 +2152,32 @@ private slots:
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre(find("pageInsightInsert-1")));
         QTRY_COMPARE(js("blocks.count").toInt(),count+3);
         QCOMPARE(js("draft()[" + QString::number(count) + "].type").toString(),QString("heading"));
-        QCOMPARE(js("draft()[" + QString::number(count) + "].text").toString(),QString("Resumir"));
+        QCOMPARE(js("draft()[" + QString::number(count) + "].text").toString(),QString("Resumen"));
+        QCOMPARE(js("draft()[" + QString::number(count) + "].level").toInt(),2);
         QCOMPARE(js("draft()[" + QString::number(count+2) + "].type").toString(),QString("list"));
         QVERIFY(js("flush()").toBool());
         QVERIFY(js("undoStructure()").toBool());
         QTRY_COMPARE(js("blocks.count").toInt(),count);
+        QVERIFY(js("flush()").toBool());
+        // Markdown answers go in with their style: headings, bold, tasks and numbered steps.
+        const int last = js("blocks.count").toInt();
+        QVERIFY(js("insertInsight({label: 'Pendientes', answer: '### Hoy\\n- **Grabar** el video\\n  - [ ] Editar *rápido*\\n1. Publicar `v2`'})").toBool());
+        QTRY_COMPARE(js("blocks.count").toInt(),last+5);
+        QCOMPARE(js(QString("draft()[%1].text").arg(last)).toString(),QString("Pendientes"));
+        QCOMPARE(js(QString("draft()[%1].level").arg(last+1)).toInt(),3);
+        QCOMPARE(js(QString("draft()[%1].text").arg(last+1)).toString(),QString("Hoy"));
+        QCOMPARE(js(QString("draft()[%1].type").arg(last+2)).toString(),QString("list"));
+        QCOMPARE(js(QString("draft()[%1].text").arg(last+2)).toString(),QString("Grabar el video"));
+        QCOMPARE(js(QString("draft()[%1].spans.length").arg(last+2)).toInt(),1);
+        QCOMPARE(js(QString("[draft()[%1].spans[0].start, draft()[%1].spans[0].end, draft()[%1].spans[0].style].join()").arg(last+2)).toString(),QString("0,6,1"));
+        QCOMPARE(js(QString("draft()[%1].type").arg(last+3)).toString(),QString("task"));
+        QCOMPARE(js(QString("draft()[%1].indent").arg(last+3)).toInt(),1);
+        QCOMPARE(js(QString("draft()[%1].text").arg(last+3)).toString(),QString::fromUtf8("Editar rápido"));
+        QCOMPARE(js(QString("draft()[%1].type").arg(last+4)).toString(),QString("numbered"));
+        QCOMPARE(js(QString("draft()[%1].text").arg(last+4)).toString(),QString("Publicar v2"));
+        QVERIFY(js("flush()").toBool());
+        QVERIFY(js("undoStructure()").toBool());
+        QTRY_COMPARE(js("blocks.count").toInt(),last);
         QVERIFY(js("flush()").toBool());
         // In Modo lectura it still answers, but nothing can be inserted.
         js("setViewMode('read')");
@@ -2162,6 +2202,216 @@ private slots:
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre(find("pageAssistClose")));
         QTRY_VERIFY(!js("assistOpen").toBool());
         js("setViewMode('edit')");
+        QVERIFY(window->close());
+    }
+    void findReplaceFlow() {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        notes::Store store(temp.filePath("buscar.sqlite3"));
+        const QString first = QString::fromUtf8("Diseñar el nivel y probar el Nivel dos.");
+        const int bold = int(first.indexOf("probar"));
+        const QString page = store.call("create_page",{{"title","Prototipo del nivel"},{"blocks",QJsonArray{
+            Obj{{"type","paragraph"},{"text",first},{"spans",QJsonArray{Obj{{"start",bold},{"end",bold+6},{"style",1}}}}},
+            Obj{{"type","list"},{"text",QString::fromUtf8("Un nivel más")}},
+            Obj{{"type","task"},{"text","Revisar niveles"},{"checked",false}}}}},"manual")["id"].toString();
+        Editor editor(store,QCoreApplication::applicationFilePath());
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend",&editor);
+        engine.load(QUrl::fromLocalFile(QStringLiteral(UI_SOURCE_DIR "/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(1400,900);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto js = [&](const QString &code) {
+            QQmlExpression e(qmlContext(window),window,code);
+            auto value = e.evaluate();
+            if (e.hasError()) QTest::qFail(qPrintable(e.error().toString()),__FILE__,__LINE__);
+            return value;
+        };
+        auto capture = [&](const QString &name) {
+            const auto dir = qEnvironmentVariable("FLOWEN_PREVIEW_DIR");
+            if (dir.isEmpty()) return;
+            QTest::mouseMove(window,QPoint(window->width()/2,window->height()-8));
+            QTest::qWait(300);
+            QVERIFY(window->grabWindow().save(QDir(dir).filePath(name+".png")));
+        };
+        auto find = [&](const QString &name) {
+            QQuickItem *item = nullptr;
+            [&] { QTRY_VERIFY((item = visibleItem(window->contentItem(),name)) && item->isVisible() && item->width() > 0); }();
+            return item;
+        };
+        auto centre = [](QQuickItem *it) { return it->mapToScene(it->boundingRect().center()).toPoint(); };
+        auto type = [&](const QString &text) { for (QChar c : text) QTest::keyClick(window,c.toLatin1()); };
+
+        js(QString("selectPage('%1')").arg(page));
+        QTRY_COMPARE(js("currentId").toString(),page);
+
+        // Ctrl+F: every match of the page, title included, ignoring case and accents.
+        QTest::keyClick(window,Qt::Key_F,Qt::ControlModifier);
+        QTRY_VERIFY(js("findOpen").toBool());
+        QTRY_VERIFY(find("findField")->hasActiveFocus());
+        type("nivel");
+        QTRY_COMPARE(js("findMatches.length").toInt(),5);
+        QCOMPARE(find("findCount")->property("text").toString(),QString("1 de 5"));
+        QCOMPARE(js("findMatches[0].index").toInt(),-1);                 // the title first
+        QTRY_VERIFY(js("findRects.length").toInt() >= 5);
+        capture("buscar");
+        QTest::keyClick(window,Qt::Key_Return);
+        QTRY_COMPARE(js("findCurrent").toInt(),1);
+        QTest::keyClick(window,Qt::Key_Return,Qt::ShiftModifier);
+        QTRY_COMPARE(js("findCurrent").toInt(),0);
+        QTest::keyClick(window,Qt::Key_F3);
+        QTRY_COMPARE(js("findCurrent").toInt(),1);
+        js("findQuery = 'disenar'");
+        QTRY_COMPARE(js("findMatches.length").toInt(),1);
+        // «Aa»: exact case and accents.
+        js("findQuery = 'nivel'; findCase = true");
+        QTRY_COMPARE(js("findMatches.length").toInt(),4);
+        js("findCase = false");
+        QTRY_COMPARE(js("findMatches.length").toInt(),5);
+
+        // Ctrl+H: replace one, then all, as one undo step; styles stay on their words.
+        QTest::keyClick(window,Qt::Key_H,Qt::ControlModifier);
+        QTRY_VERIFY(js("replaceOpen").toBool());
+        find("replaceField")->forceActiveFocus();
+        type("zona");
+        js("findCurrent = 1");
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre(find("replaceOne")));
+        QTRY_COMPARE(js("blocks.get(0).body").toString(),QString::fromUtf8("Diseñar el zona y probar el Nivel dos."));
+        QTRY_COMPARE(js("findMatches.length").toInt(),4);
+        capture("reemplazar");
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre(find("replaceAll")));
+        QTRY_COMPARE(js("findMatches.length").toInt(),0);
+        QCOMPARE(js("titleInput.text").toString(),QString("Prototipo del zona"));
+        QCOMPARE(js("blocks.get(0).body").toString(),QString::fromUtf8("Diseñar el zona y probar el zona dos."));
+        QCOMPARE(js("blocks.get(2).body").toString(),QString("Revisar zonaes"));
+        QCOMPARE(js("draft()[0].spans[0].start").toInt(),bold-1);
+        QCOMPARE(js("draft()[0].text.slice(draft()[0].spans[0].start,draft()[0].spans[0].end)").toString(),QString("probar"));
+        QVERIFY(js("flush()").toBool());
+        QCOMPARE(store.page(page)["title"].toString(),QString("Prototipo del zona"));
+        QVERIFY(js("undoStructure()").toBool());
+        QTRY_COMPARE(js("blocks.get(0).body").toString(),QString::fromUtf8("Diseñar el zona y probar el Nivel dos."));
+        QVERIFY(js("flush()").toBool());
+
+        // In Modo lectura it finds but does not replace.
+        js("setViewMode('read'); findQuery = 'zona'");
+        QTRY_COMPARE(js("findMatches.length").toInt(),2);
+        QTRY_VERIFY(!find("replaceOne")->isEnabled());
+        js("replaceAll('x')");
+        QCOMPARE(js("blocks.get(0).body").toString(),QString::fromUtf8("Diseñar el zona y probar el Nivel dos."));
+        js("setViewMode('edit')");
+        // Esc closes and leaves the current match selected in the page.
+        js("findCurrent = 1");
+        find("findField")->forceActiveFocus();
+        QTest::keyClick(window,Qt::Key_Escape);
+        QTRY_VERIFY(!js("findOpen").toBool());
+        QTRY_COMPARE(js("blockRepeater.itemAt(0).editor.selectedText").toString(),QString("zona"));
+        QSettings(QSettings::defaultFormat(),QSettings::UserScope,"Flowen","Editor").remove("ui");
+        QVERIFY(window->close());
+    }
+    void formatMenuFlow() {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        notes::Store store(temp.filePath("formato-menu.sqlite3"));
+        const QString page = store.call("create_page",{{"title","Informe"},{"blocks",QJsonArray{
+            Obj{{"type","paragraph"},{"text","hola mundo bonito"},{"spans",QJsonArray{Obj{{"start",5},{"end",10},{"style",1}}}}},
+            Obj{{"type","paragraph"},{"text","Segundo bloque"}}}}},"manual")["id"].toString();
+        Editor editor(store,QCoreApplication::applicationFilePath());
+        auto forget = qScopeGuard([] { QSettings(QSettings::defaultFormat(),QSettings::UserScope,"Flowen","Editor").remove("ui"); });
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend",&editor);
+        engine.load(QUrl::fromLocalFile(QStringLiteral(UI_SOURCE_DIR "/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(1400,900);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto js = [&](const QString &code) {
+            QQmlExpression e(qmlContext(window),window,code);
+            auto value = e.evaluate();
+            if (e.hasError()) QTest::qFail(qPrintable(e.error().toString()),__FILE__,__LINE__);
+            return value;
+        };
+        auto capture = [&](const QString &name) {
+            const auto dir = qEnvironmentVariable("FLOWEN_PREVIEW_DIR");
+            if (dir.isEmpty()) return;
+            QTest::mouseMove(window,QPoint(window->width()/2,window->height()-8));
+            QTest::qWait(300);
+            QVERIFY(window->grabWindow().save(QDir(dir).filePath(name+".png")));
+        };
+        auto find = [&](const QString &name) {
+            QQuickItem *item = nullptr;
+            [&] { QTRY_VERIFY((item = visibleItem(window->contentItem(),name)) && item->isVisible() && item->width() > 0); }();
+            return item;
+        };
+        auto centre = [](QQuickItem *it) { return it->mapToScene(it->boundingRect().center()).toPoint(); };
+        auto type = [&](const QString &text) { for (QChar c : text) QTest::keyClick(window,c.toLatin1()); };
+
+        js(QString("selectPage('%1')").arg(page));
+        QTRY_COMPARE(js("currentId").toString(),page);
+        js("blockRepeater.itemAt(0).focusAt(0); blockRepeater.itemAt(0).editor.selectAll()");
+        QTRY_VERIFY(js("canFormat").toBool());
+
+        // Mayúsculas y minúsculas keeps the bold on its word.
+        js("changeCase('upper')");
+        QTRY_COMPARE(js("blocks.get(0).body").toString(),QString("HOLA MUNDO BONITO"));
+        QCOMPARE(js("draft()[0].spans[0].start").toInt(),5);
+        QCOMPARE(js("draft()[0].spans[0].end").toInt(),10);
+        js("blockRepeater.itemAt(0).editor.selectAll(); changeCase('title')");
+        QTRY_COMPARE(js("blocks.get(0).body").toString(),QString("Hola Mundo Bonito"));
+        // Borrar formato with Ctrl+Espacio: the bold goes, the text stays.
+        js("blockRepeater.itemAt(0).editor.selectAll()");
+        QTest::keyClick(window,Qt::Key_Space,Qt::ControlModifier);
+        QTRY_VERIFY(!js("draft()[0].spans").isValid());
+        QCOMPARE(js("blocks.get(0).body").toString(),QString("Hola Mundo Bonito"));
+
+        // Paragraph style and alignment of the block being edited; Borrar formato with no selection resets the look.
+        js("blockRepeater.itemAt(0).focusAt(-1)");
+        QTRY_VERIFY(js("blockReady").toBool());
+        js("paragraphStyle('heading2')");
+        QTRY_COMPARE(js("blocks.get(0).kind").toString(),QString("heading"));
+        QCOMPARE(js("blockLevel").toInt(),2);
+        js("alignBlock('center')");
+        QTRY_COMPARE(js("blockAlign").toString(),QString("center"));
+        js("clearFormat()");
+        QTRY_COMPARE(js("blockAlign").toString(),QString());
+        js("paragraphStyle('task')");
+        QTRY_COMPARE(js("blocks.get(0).kind").toString(),QString("task"));
+        js("paragraphStyle('paragraph')");
+        QVERIFY(js("flush()").toBool());
+
+        // Interlineado: saved with the page, on every block and between blocks.
+        const int spacingBefore = js("pageColumn.spacing").toInt();
+        js("setLineSpacing('1.5')");
+        QTRY_COMPARE(store.page(page)["line_spacing"].toString(),QString("1.5"));
+        QTRY_COMPARE(js("blockRepeater.itemAt(1).formatter.lineHeight").toInt(),150);
+        QVERIFY(js("pageColumn.spacing").toInt() > spacingBefore);
+        js(QString("showPage('%1')").arg(page));
+        QTRY_COMPARE(js("pageSpacing").toString(),QString("1.5"));
+        capture("interlineado");
+
+        // Diseño de página: horizontal Carta, no numbers, the title at the head of each sheet.
+        js("setViewMode('page'); setOrientation('landscape'); setPageNumbers(false); setTitleHeader(true)");
+        QTRY_COMPARE(js("paperWidth").toInt(),1056);
+        QCOMPARE(js("paperHeight").toInt(),816);
+        auto *sheets = find("paperSheets");
+        QTRY_COMPARE(sheets->width(),1056.);
+        QCOMPARE(sheets->property("numbers").toBool(),false);
+        QCOMPARE(find("sheetHeader-0")->property("text").toString(),QString("Informe"));
+        capture("pagina-horizontal");
+        // The PDF follows: a horizontal Carta sheet is 792 × 612 points.
+        const QString pdf = temp.filePath("horizontal.pdf");
+        QVERIFY(js(QString("!!call('export',{id: currentId, url: '%1', paper: paper, margins: margins, orientation: orientation, "
+                           "page_numbers: true, header: titleInput.text})").arg(QUrl::fromLocalFile(pdf).toString())).toBool());
+        QFile file(pdf);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray data = file.readAll();
+        const QByteArray box = data.mid(data.indexOf("/MediaBox"),40);
+        QVERIFY2(box.contains("792") && box.indexOf("792") < box.indexOf("612"),box.constData());
+        js("setOrientation('portrait'); setPageNumbers(true); setTitleHeader(false); setViewMode('edit')");
         QVERIFY(window->close());
     }
     void helpAboutFlow() {
@@ -2206,7 +2456,7 @@ private slots:
         QTest::keyClick(window,Qt::Key_F1);
         QTRY_VERIFY(js("helpDialog.opened").toBool());
         QCOMPARE(js("helpDialog.sections.length").toInt(),5);
-        QCOMPARE(js("helpDialog.sections.reduce((n, s) => n + s.rows.length, 0)").toInt(),29);
+        QCOMPARE(js("helpDialog.sections.reduce((n, s) => n + s.rows.length, 0)").toInt(),33);
         QVERIFY(js("helpDialog.sections.some(s => s.rows.some(r => r[0] === 'Diseño de página' && r[1][0] === 'Ctrl+Shift+D'))").toBool());
         capture("guia-atajos");
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre(find("helpClose")));
@@ -2272,7 +2522,7 @@ int main(int argc,char **argv) {
             for (int i = 1; i <= 80; ++i) lines += QString("- Punto %1: el blockout se prueba antes del arte final.\n").arg(i);
             if (request.contains("LARGO")) answer = Obj{{"insight",lines.trimmed()}};
             else answer = Obj{{"insight",request.startsWith("Resume")
-                ? QString::fromUtf8("Resumen de «")+data["page"].toObject()["title"].toString()+QString::fromUtf8("»: una etapa temprana del diseño.")+task
+                ? QString::fromUtf8("Resumen de «")+data["page"].toObject()["title"].toString()+QString::fromUtf8("»: una etapa **temprana** del diseño.")+task
                 : "Pediste: "+request}};
         } else if (schema.contains("\"answer\"")) {
             // "Preguntar a Flowen": answer from the note that has the task, and name a note it was not given too.

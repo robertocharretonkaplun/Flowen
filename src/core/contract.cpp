@@ -62,6 +62,8 @@ static const Obj &catalog() {
         get["id"] = id;
         // Page typography: the font of the text, smaller text and the full width of the window.
         Obj font{{"enum",Arr{"sans","serif","mono"}}};
+        // Interlineado: single, 1.15, 1.5 or double line spacing.
+        Obj spacing{{"enum",Arr{"1","1.15","1.5","2"}}};
         Obj update = write, changes = write;
         update["title"] = string(240,1);
         update["parent_id"] = parent;
@@ -70,6 +72,7 @@ static const Obj &catalog() {
         update["font"] = font;
         update["small_text"] = flag;
         update["full_width"] = flag;
+        update["line_spacing"] = spacing;
         Obj index = number(0,511);
         auto operation = [&](QString kind, Obj fields, Arr required) {
             fields["op"] = Obj{{"enum",Arr{kind}}};
@@ -96,11 +99,11 @@ static const Obj &catalog() {
             "Text blocks may set align (left, center, right, justify), color and background; spans may set color and background "
             "(gray, brown, orange, yellow, green, blue, purple, pink, red). Images may set align and frame (rounded, border, shadow).",
             object({{"title",string(240,1)},{"parent_id",parent},{"icon",icon},{"cover",cover},{"font",font},{"small_text",flag},
-                    {"full_width",flag},{"blocks",array(block,128)},{"operation_key",string(128,1)}},{"title"}),false);
+                    {"full_width",flag},{"line_spacing",spacing},{"blocks",array(block,128)},{"operation_key",string(128,1)}},{"title"}),false);
         Arr expected{"id","expected_revision"};
         add("update_page","Rename, move or restyle a page. Set parent_id to null to move to root; icon is an emoji, cover is "
             "gradient:<name> or photo:<asset>, null removes either; font is sans, serif or mono; small_text and full_width "
-            "change the text size and the page width.",object(update,expected),false,true);
+            "change the text size and the page width; line_spacing is 1, 1.15, 1.5 or 2.",object(update,expected),false,true);
         add("apply_block_changes","Apply ordered changes atomically. Indices start at zero. Insert appends by default. Update replaces a block while retaining its ID.",
             object(changes,{"id","expected_revision","changes"}),false,true);
         add("trash_page","Move a page and its active descendants to trash.",object(write,expected),false,true);

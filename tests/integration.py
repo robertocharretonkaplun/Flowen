@@ -246,8 +246,16 @@ class Contract(unittest.TestCase):
                     {"type": "paragraph", "text": "xy", "spans": [{"start": 0, "end": 1, "style": 0, "background": "teal"}]}):
             c.call("create_page", title="Mal", blocks=[bad], error="invalid_argument")
         c.call("create_page", title="Mal", font="comic", error="invalid_argument")
-        # Pages written before typography existed read as the default look.
-        self.assertEqual(c.call("get_page", id=c.call("create_page", title="Normal")["id"])["font"], "sans")
+        # Pages written before typography existed read as the default look, single-spaced.
+        plain = c.call("get_page", id=c.call("create_page", title="Normal")["id"])
+        self.assertEqual((plain["font"], plain["line_spacing"]), ("sans", "1"))
+        # Interlineado: 1, 1.15, 1.5 or 2, with the page and its revisions.
+        spaced = c.call("create_page", title="Espaciado", line_spacing="1.5")
+        self.assertEqual(c.call("get_page", id=spaced["id"])["line_spacing"], "1.5")
+        c.call("update_page", id=spaced["id"], expected_revision=spaced["revision"], line_spacing="2")
+        self.assertEqual(c.call("get_page", id=spaced["id"])["line_spacing"], "2")
+        c.call("update_page", id=spaced["id"], expected_revision=spaced["revision"]+1, line_spacing="3", error="invalid_argument")
+        c.call("create_page", title="Mal", line_spacing="1.2", error="invalid_argument")
 
     def test_blocks_round_trip(self):
         # What get_page returns can be sent back unchanged: no block carries "spans": null.

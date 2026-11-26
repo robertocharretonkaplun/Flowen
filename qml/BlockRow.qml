@@ -27,6 +27,8 @@ Item {
     // The page's typography: "sans", "serif" or "mono", and smaller text.
     property string pageFont: "sans"
     property bool smallText: false
+    // The page's Interlineado: 1, 1.15, 1.5 or 2 lines.
+    property real lineSpacing: 1
     readonly property string family: pageFont === "serif" ? "Georgia" : pageFont === "mono" ? Theme.mono : Theme.family
     required property int index
     required property int total
@@ -109,8 +111,9 @@ Item {
         else if (mods === both && event.key === Qt.Key_X) style = InlineEditor.Strike
         else if (mods === both && event.key === Qt.Key_H) style = InlineEditor.Highlight
         else if (mods === ctrl && event.key === Qt.Key_K) style = -1
+        else if (mods === ctrl && event.key === Qt.Key_Space) style = -2       // Borrar formato, as in Word
         else return false
-        if (run) { if (style < 0) linkRequested(); else fmt.toggle(style) }
+        if (run) { if (style === -1) linkRequested(); else if (style === -2) fmt.clearStyles(); else fmt.toggle(style) }
         return true
     }
     // At the start of a paragraph, followed by a space (as in Notion): # ## ### headings, - * + bullets,
@@ -161,6 +164,7 @@ Item {
         id: fmt
         scheme: Theme.scheme
         tones: Theme.tones
+        lineHeight: Math.round(row.lineSpacing*100)
         document: input.textDocument
         selectionStart: input.selectionStart
         selectionEnd: input.selectionEnd

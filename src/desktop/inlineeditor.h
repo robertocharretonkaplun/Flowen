@@ -22,6 +22,8 @@ class InlineEditor : public QObject {
     Q_PROPERTY(QString scheme READ scheme WRITE setScheme NOTIFY schemeChanged)
     /// Text and background tone of each palette colour in the current theme: {name: [text, background]}.
     Q_PROPERTY(QVariantMap tones READ tones WRITE setTones NOTIFY schemeChanged)
+    /// Line spacing of the block in percent of the font's line (100, 115, 150, 200): the page's Interlineado.
+    Q_PROPERTY(int lineHeight READ lineHeight WRITE setLineHeight NOTIFY lineHeightChanged)
     Q_PROPERTY(QString activeColor READ activeColor NOTIFY stateChanged)
     Q_PROPERTY(QString activeBackground READ activeBackground NOTIFY stateChanged)
 public:
@@ -44,12 +46,16 @@ public:
     QVariantMap tones() const { return palette; }
     void setTones(const QVariantMap &value);
     QString activeColor() const { return color; }
+    int lineHeight() const { return spacing; }
+    void setLineHeight(int percent);
     QString activeBackground() const { return background; }
     Q_INVOKABLE void load(const QString &text, const QString &spans);
     Q_INVOKABLE QString text() const;
     Q_INVOKABLE QString spans() const;
     Q_INVOKABLE void toggle(int style);
     Q_INVOKABLE void clearStyles();
+    /// The selected text in "lower", "upper" or "title" case (Formato → Texto), keeping its styles.
+    Q_INVOKABLE void changeCase(const QString &mode);
     /// A palette colour for the selected text or behind it; an empty name removes it.
     Q_INVOKABLE void setColor(const QString &name);
     Q_INVOKABLE void setBackground(const QString &name);
@@ -76,6 +82,7 @@ signals:
     void stateChanged();
     void contentChanged();
     void schemeChanged();
+    void lineHeightChanged();
 public:
     struct Piece { int start = 0, end = 0, style = 0; QString link, comment, thread, color, background; };
 private:
@@ -92,6 +99,8 @@ private:
     QString link, comment, threadId, color, background;
     QVariantMap palette;
     void restyle();
+    void space();
+    int spacing = 100;
     bool loading = false;
     QString look = QStringLiteral("dark");
 };

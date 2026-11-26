@@ -9,6 +9,9 @@ MenuBar {
     readonly property bool live: !workspace.settingsShown && !!workspace.currentId && !workspace.deleted
     // Modo lectura keeps the page as it is.
     readonly property bool writable: live && !workspace.reading
+    // A page is open (search works in Modo lectura too), and some text is selected to change its case.
+    readonly property bool page: !workspace.settingsShown && !!workspace.currentId
+    readonly property bool caseReady: page && !workspace.locked && !!target && !!target.selectedText
     implicitHeight: 30
     leftPadding: 7
     spacing: 0
@@ -41,9 +44,23 @@ MenuBar {
         UiMenuItem { text: "Pegar    Ctrl+V"; enabled: !!bar.target && (bar.target.canPaste || (backend.clipboardPhoto && bar.workspace.editIndex >= 0)) && !bar.target.readOnly; onTriggered: bar.workspace.textCommand("paste") }
         UiMenuItem { text: "Seleccionar todo    Ctrl+A"; enabled: !!bar.target; onTriggered: bar.workspace.textCommand("selectAll") }
         UiMenuSeparator {}
-        // Labels only: the block editor handles these keys so they stay tied to the selection.
+        UiMenuItem { objectName: "menuFind"; glyph: "search"; text: "Buscar en la página    Ctrl+F"; enabled: bar.page; onTriggered: bar.workspace.openFind(false) }
+        UiMenuItem { objectName: "menuReplace"; glyph: "sync"; text: "Buscar y reemplazar    Ctrl+H"; enabled: bar.page; onTriggered: bar.workspace.openFind(true) }
+        UiMenuSeparator {}
+        UiMenuItem { glyph: "photo"; text: "Insertar foto…"; enabled: bar.writable; onTriggered: bar.workspace.choosePhoto() }
+        UiMenuItem { glyph: "sparkles"; text: "Crear con IA…    Ctrl+J"; enabled: bar.writable; onTriggered: bar.workspace.openComposer(-2) }
+        UiMenuItem { glyph: "sparkles"; action: Action { text: "Editar con IA…"; shortcut: "Ctrl+Shift+I"; enabled: bar.workspace.canEditSelection; onTriggered: bar.workspace.openWriting() } }
+        UiMenuItem { glyph: "sparkles"; text: "IA de la página…    Ctrl+Shift+A"; enabled: bar.live; onTriggered: bar.workspace.assistOpen = true }
+        UiMenuSeparator {}
+        UiMenuItem { glyph: "plug"; action: Action { text: "Conectores"; shortcut: "Ctrl+,"; onTriggered: bar.workspace.openConnection() } }
+    }
+    // Formato, as in Google Docs: the selected text, the paragraph being edited (its style, alignment and
+    // list), the page's line spacing and its print layout. Keys shown are labels: the editor handles them.
+    UiMenu {
+        objectName: "formatMenu"
+        title: "F&ormato"
         UiMenu {
-            title: "Formato"; glyph: "bold"
+            title: "Texto"; glyph: "bold"
             enabled: bar.workspace.canFormat
             UiMenuItem { glyph: "bold"; text: "Negrita    Ctrl+B"; onTriggered: bar.workspace.format(InlineEditor.Bold) }
             UiMenuItem { glyph: "italic"; text: "Cursiva    Ctrl+I"; onTriggered: bar.workspace.format(InlineEditor.Italic) }
@@ -55,13 +72,66 @@ MenuBar {
             UiMenuSeparator {}
             UiMenuItem { glyph: "link"; text: "Enlace…    Ctrl+K"; onTriggered: bar.workspace.editLink() }
         }
+        UiMenu {
+            title: "Mayúsculas y minúsculas"; glyph: "text"
+            enabled: bar.caseReady
+            UiMenuItem { objectName: "caseLower"; text: "minúsculas"; onTriggered: bar.workspace.changeCase("lower") }
+            UiMenuItem { objectName: "caseUpper"; text: "MAYÚSCULAS"; onTriggered: bar.workspace.changeCase("upper") }
+            UiMenuItem { objectName: "caseTitle"; text: "Tipo Título"; onTriggered: bar.workspace.changeCase("title") }
+        }
+        UiMenu {
+            title: "Estilos de párrafo"; glyph: "heading"
+            enabled: bar.workspace.blockReady
+            UiMenuItem { text: "Texto normal"; marked: bar.workspace.blockKind === "paragraph"; onTriggered: bar.workspace.paragraphStyle("paragraph") }
+            UiMenuItem { text: "Encabezado 1"; marked: bar.workspace.blockKind === "heading" && bar.workspace.blockLevel === 1; onTriggered: bar.workspace.paragraphStyle("heading1") }
+            UiMenuItem { text: "Encabezado 2"; marked: bar.workspace.blockKind === "heading" && bar.workspace.blockLevel === 2; onTriggered: bar.workspace.paragraphStyle("heading2") }
+            UiMenuItem { text: "Encabezado 3"; marked: bar.workspace.blockKind === "heading" && bar.workspace.blockLevel === 3; onTriggered: bar.workspace.paragraphStyle("heading3") }
+            UiMenuSeparator {}
+            UiMenuItem { glyph: "quote"; text: "Cita"; marked: bar.workspace.blockKind === "quote"; onTriggered: bar.workspace.paragraphStyle("quote") }
+            UiMenuItem { glyph: "callout"; text: "Nota destacada"; marked: bar.workspace.blockKind === "callout"; onTriggered: bar.workspace.paragraphStyle("callout") }
+            UiMenuItem { glyph: "code"; text: "Bloque de código"; marked: bar.workspace.blockKind === "code"; onTriggered: bar.workspace.paragraphStyle("code") }
+            UiMenuItem { glyph: "toggle"; text: "Desplegable"; marked: bar.workspace.blockKind === "toggle"; onTriggered: bar.workspace.paragraphStyle("toggle") }
+        }
+        UiMenu {
+            title: "Alinear y aplicar sangría"; glyph: "indent"
+            enabled: bar.workspace.blockReady
+            UiMenuItem { text: "Izquierda"; marked: bar.workspace.blockAlign === "" || bar.workspace.blockAlign === "left"; onTriggered: bar.workspace.alignBlock("") }
+            UiMenuItem { text: "Centro"; marked: bar.workspace.blockAlign === "center"; onTriggered: bar.workspace.alignBlock("center") }
+            UiMenuItem { text: "Derecha"; marked: bar.workspace.blockAlign === "right"; onTriggered: bar.workspace.alignBlock("right") }
+            UiMenuItem { text: "Justificado"; marked: bar.workspace.blockAlign === "justify"; enabled: bar.workspace.blockKind !== "image"; onTriggered: bar.workspace.alignBlock("justify") }
+            UiMenuSeparator {}
+            UiMenuItem { glyph: "indent"; text: "Aumentar sangría    Tab"; onTriggered: bar.workspace.indentBlock(1) }
+            UiMenuItem { glyph: "outdent"; text: "Reducir sangría    Shift+Tab"; onTriggered: bar.workspace.indentBlock(-1) }
+        }
+        UiMenu {
+            objectName: "spacingMenu"
+            title: "Interlineado"; glyph: "list"
+            enabled: bar.writable
+            UiMenuItem { objectName: "spacing-1"; text: "Sencillo"; marked: bar.workspace.pageSpacing === "1"; onTriggered: bar.workspace.setLineSpacing("1") }
+            UiMenuItem { objectName: "spacing-1.15"; text: "1,15"; marked: bar.workspace.pageSpacing === "1.15"; onTriggered: bar.workspace.setLineSpacing("1.15") }
+            UiMenuItem { objectName: "spacing-1.5"; text: "1,5"; marked: bar.workspace.pageSpacing === "1.5"; onTriggered: bar.workspace.setLineSpacing("1.5") }
+            UiMenuItem { objectName: "spacing-2"; text: "Doble"; marked: bar.workspace.pageSpacing === "2"; onTriggered: bar.workspace.setLineSpacing("2") }
+        }
+        UiMenu {
+            title: "Viñetas y numeración"; glyph: "list"
+            enabled: bar.workspace.blockReady
+            UiMenuItem { glyph: "list"; text: "Lista con viñetas"; marked: bar.workspace.blockKind === "list"; onTriggered: bar.workspace.paragraphStyle("list") }
+            UiMenuItem { glyph: "numbered"; text: "Lista numerada"; marked: bar.workspace.blockKind === "numbered"; onTriggered: bar.workspace.paragraphStyle("numbered") }
+            UiMenuItem { glyph: "task"; text: "Lista de tareas"; marked: bar.workspace.blockKind === "task"; onTriggered: bar.workspace.paragraphStyle("task") }
+        }
         UiMenuSeparator {}
-        UiMenuItem { glyph: "photo"; text: "Insertar foto…"; enabled: bar.writable; onTriggered: bar.workspace.choosePhoto() }
-        UiMenuItem { glyph: "sparkles"; text: "Crear con IA…    Ctrl+J"; enabled: bar.writable; onTriggered: bar.workspace.openComposer(-2) }
-        UiMenuItem { glyph: "sparkles"; action: Action { text: "Editar con IA…"; shortcut: "Ctrl+Shift+I"; enabled: bar.workspace.canEditSelection; onTriggered: bar.workspace.openWriting() } }
-        UiMenuItem { glyph: "sparkles"; text: "IA de la página…    Ctrl+Shift+A"; enabled: bar.live; onTriggered: bar.workspace.assistOpen = true }
+        UiMenuItem { glyph: "page"; text: "Diseño de página    Ctrl+Shift+D"; marked: bar.workspace.paged; enabled: bar.page
+            onTriggered: bar.workspace.setViewMode(bar.workspace.paged ? "edit" : "page") }
+        UiMenu {
+            title: "Orientación de la página"; glyph: "page"
+            UiMenuItem { text: "Vertical"; marked: bar.workspace.orientation === "portrait"; onTriggered: bar.workspace.setOrientation("portrait") }
+            UiMenuItem { text: "Horizontal"; marked: bar.workspace.orientation === "landscape"; onTriggered: bar.workspace.setOrientation("landscape") }
+        }
+        UiMenuItem { text: "Números de página"; marked: bar.workspace.pageNumbers; onTriggered: bar.workspace.setPageNumbers(!bar.workspace.pageNumbers) }
+        UiMenuItem { text: "Título en el encabezado"; marked: bar.workspace.titleHeader; onTriggered: bar.workspace.setTitleHeader(!bar.workspace.titleHeader) }
         UiMenuSeparator {}
-        UiMenuItem { glyph: "plug"; action: Action { text: "Conectores"; shortcut: "Ctrl+,"; onTriggered: bar.workspace.openConnection() } }
+        UiMenuItem { objectName: "clearFormat"; glyph: "close"; text: "Borrar formato    Ctrl+Espacio"; enabled: bar.workspace.canFormat || bar.workspace.blockReady
+            onTriggered: bar.workspace.clearFormat() }
     }
     UiMenu {
         title: "&Ver"

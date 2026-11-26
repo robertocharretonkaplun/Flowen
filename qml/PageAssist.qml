@@ -45,7 +45,12 @@ Rectangle {
         run(text.length > 60 ? text.slice(0,57) + "…" : text, text)
     }
 
-    width: 384
+    // Shown or not (the window decides), and the page area's width, which bounds the panel's.
+    property bool open: false
+    property real available: 800
+    // The width you dragged its left edge to, kept between sessions; it shrinks with the window.
+    property real preferredWidth: Number(backend.preference("assistWidth",384)) || 384
+    width: Math.round(Math.max(300,Math.min(preferredWidth,640,available-32)))
     implicitHeight: column.implicitHeight+28
     radius: Theme.radiusPanel
     color: Theme.surface
@@ -55,6 +60,21 @@ Rectangle {
     Rectangle { z: -1; anchors.fill: parent; anchors.margins: -1; anchors.topMargin: 4; anchors.bottomMargin: -10; radius: Theme.radiusPanel+2; color: Theme.shadow }
     // Clicks and the wheel stay in the panel.
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: function(wheel) { wheel.accepted = true } }
+    // Drag the left edge to make the panel wider or narrower; a double click goes back to the usual width.
+    MouseArea {
+        id: edge; objectName: "pageAssistEdge"
+        x: -4; width: 10; height: parent.height; z: 3
+        hoverEnabled: true; cursorShape: Qt.SizeHorCursor; preventStealing: true
+        property real startX: 0
+        property real startWidth: 0
+        onPressed: function(mouse) { startX = mapToItem(null,mouse.x,0).x; startWidth = panel.width }
+        onPositionChanged: function(mouse) {
+            if (pressed) panel.preferredWidth = Math.max(300,Math.min(640,startWidth+startX-mapToItem(null,mouse.x,0).x))
+        }
+        onReleased: backend.setPreference("assistWidth",Math.round(panel.preferredWidth))
+        onDoubleClicked: { panel.preferredWidth = 384; backend.setPreference("assistWidth",384) }
+        Rectangle { x: 3; width: 3; height: parent.height; radius: 1.5; color: Theme.accent; opacity: edge.containsMouse || edge.pressed ? 0.8 : 0 }
+    }
 
     // Fills the panel: when the window limits the panel's height, the answers below scroll inside it.
     ColumnLayout {
@@ -145,9 +165,13 @@ Rectangle {
                         }
                         TextEdit {
                             objectName: "pageInsight-" + entry.index
+                            // The assistant writes Markdown: headings, bold, lists and tasks show with their style.
                             Layout.fillWidth: true; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap
+                            textFormat: TextEdit.MarkdownText
                             text: entry.modelData.answer; color: Theme.textSoft; font.pixelSize: 13; font.family: Theme.family
                             selectionColor: Theme.selection; selectedTextColor: Theme.text
+                            onLinkActivated: function(link) { if (/^https?:\/\//i.test(link)) Qt.openUrlExternally(link) }
+                            HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
                         }
                         RowLayout {
                             spacing: 2
@@ -170,5 +194,6 @@ Rectangle {
             text: "Elige una acción o escribe, por ejemplo: «¿Qué datos de esta página necesitan una fuente?»"
         }
     }
-    TextEdit { id: copyHelper; visible: false }
+    // Copies an answer with its format (and as plain Markdown for apps that only take text).
+    TextEdit { id: copyHelper; visible: false; textFormat: TextEdit.MarkdownText }
 }

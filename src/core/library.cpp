@@ -137,7 +137,7 @@ void Store::saveTemplate(const QString &pageId, const QString &name) {
     Transaction tx(db,true);
     const Obj page = load(pageId);
     Obj copy;
-    for (const auto key : {"title","icon","cover","font","small_text","full_width"}) copy[key] = page[key];
+    for (const auto key : {"title","icon","cover","font","small_text","full_width","line_spacing"}) copy[key] = page[key];
     Arr blocks;
     for (const auto &value : page["blocks"].toArray()) {
         Obj block = value.toObject();

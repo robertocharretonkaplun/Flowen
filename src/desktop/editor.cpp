@@ -142,7 +142,8 @@ const QHash<QString,Handler> &handlers() {
         {"export",[](const Request &r) -> Obj {
             Obj page = r.store.page(r.id);
             // A PDF follows the paper and margins of Diseño de página.
-            for (const char *key : {"paper","margins"}) if (r.args.contains(key)) page.insert(key,r.args.value(key));
+            for (const char *key : {"paper","margins","orientation","page_numbers","header"})
+                if (r.args.contains(key)) page.insert(key,r.args.value(key));
             pagefile::save(r.store,page,chosenFile(r.args)); return {}; }},
         {"draft",[](const Request &r) -> Obj { pagefile::save(r.store,r.args,chosenFile(r.args)); return {}; }},
     };
