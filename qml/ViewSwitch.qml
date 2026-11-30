@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Controls.Basic
 
 // How the open page is shown, as the view buttons on Word's status bar: Edición (the usual editor),
-// Lectura (the page can be read, not changed) and Diseño de página (sheets of paper with margins).
+// Lectura (the page can be read, not changed) and Diseño de página (sheets of paper with margins). The last
+// button opens the Teleprompter, which reads the page aloud-style over the whole window.
 // The current one is raised; a click or its shortcut picks another.
 Rectangle {
     id: views
@@ -11,7 +12,8 @@ Rectangle {
     readonly property var choices: [
         {mode: "edit", glyph: "edit", label: "Edición", keys: "Ctrl+Shift+E"},
         {mode: "read", glyph: "book", label: "Modo lectura", keys: "Ctrl+Shift+R"},
-        {mode: "page", glyph: "page", label: "Diseño de página", keys: "Ctrl+Shift+D"}]
+        {mode: "page", glyph: "page", label: "Diseño de página", keys: "Ctrl+Shift+D"},
+        {mode: "prompter", glyph: "video", label: "Teleprompter", keys: "Ctrl+Shift+T"}]
     implicitWidth: buttons.implicitWidth+6; implicitHeight: 30
     radius: Theme.radiusButton
     color: Theme.base

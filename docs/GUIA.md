@@ -46,6 +46,34 @@ Flowen no corta un párrafo entre dos hojas: si un bloque es más alto que una h
 
 ![Modo lectura: la página sin herramientas, con «Editar» abajo](capturas/lectura.png)
 
+### Teleprompter
+
+Para leer en voz alta (un video, una clase, una presentación), el cuarto botón de vista, **🎥 Teleprompter**, abre la página en letra grande sobre toda la ventana y la hace subir sola a un ritmo constante, como los teleprompters de estudio. También se abre con **Ctrl+Shift+T**, desde **Ver** o desde la barra de Modo lectura. Empieza en el bloque donde estabas escribiendo; al salir, la página queda en el párrafo al que llegaste.
+
+![Teleprompter: el guion en letra grande con la línea guía en el tercio superior y los controles abajo](capturas/teleprompter.png)
+
+- **Velocidad en palabras por minuto** (de 40 a 400; al hablar lo habitual es de 130 a 160). Se calcula sobre el largo real del guion, así que «Quedan 2:30 de 4:05» es el tiempo que tardarás en leerlo.
+- **Línea guía**: la banda con flechas ▶ ◀ marca dónde leer. Por omisión está en el tercio superior, donde los ojos quedan cerca de la cámara. Lo ya leído se atenúa.
+- **Cuenta regresiva 3-2-1** antes de empezar, para colocarte.
+- **Espejo horizontal y vertical**, para los cristales de teleprompter que reflejan la pantalla.
+- **Tamaño del texto, ancho de la columna y colores** (blanco sobre negro, negro sobre blanco o el tema de Flowen), en **⚙ Ajustes**.
+- Las **negritas, cursivas y resaltados** del guion se ven, como pistas de énfasis; las fotos se omiten (solo su pie).
+- Mientras corre, los controles se ocultan; vuelven al mover el ratón. Un clic en el texto inicia o pausa, y la rueda del ratón lo mueve a mano.
+
+| Tecla | Qué hace |
+| --- | --- |
+| Espacio | Iniciar o pausar |
+| ↑ / ↓ | Más rápido o más lento (10 palabras por minuto) |
+| ← / → | Una línea atrás o adelante |
+| RePág / AvPág | Párrafo anterior o siguiente: funciona con los presentadores inalámbricos (clickers) |
+| Inicio | Volver al principio |
+| + / − | Texto más grande o más pequeño |
+| M | Espejo horizontal |
+| F11 | Pantalla completa |
+| Esc | Salir |
+
+Flowen recuerda la velocidad, el tamaño y los demás ajustes para la próxima vez.
+
 ### Navegar por la página
 
 - Arriba, junto al título, se ven las **páginas superiores** (hasta tres). Un clic abre cualquiera.

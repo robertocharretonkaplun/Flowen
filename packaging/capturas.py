@@ -29,6 +29,7 @@ CHOSEN = {
     "uso": "uso",
     "ia-pagina": "ia-pagina",
     "reemplazar": "buscar",
+    "teleprompter": "teleprompter",
     # The same page in the other three themes, for the themes slide of packaging/recorrido.py.
     "editor-flowen-claro": "tema-flowen-claro",
     "editor-claro": "tema-claro",

@@ -29,9 +29,14 @@ Dialog {
             ["Siguiente o anterior coincidencia", ["F3","Shift+F3"]], ["Buscar páginas (sin texto seleccionado)", ["Ctrl+K"]], ["Guardar", ["Ctrl+S"]],
             ["Guardar como…", ["Ctrl+Shift+S"]], ["Conectores", ["Ctrl+,"]]]},
         {title: "Vista", note: "", glyph: "book", rows: [
-            ["Edición", ["Ctrl+Shift+E"]], ["Modo lectura", ["Ctrl+Shift+R"]], ["Diseño de página", ["Ctrl+Shift+D"]],
+            ["Edición", ["Ctrl+Shift+E"]], ["Modo lectura", ["Ctrl+Shift+R"]], ["Diseño de página", ["Ctrl+Shift+D"]], ["Teleprompter", ["Ctrl+Shift+T"]],
             ["Mostrar u ocultar la barra lateral", ["Ctrl+\\"]], ["Cambiar entre tema claro y oscuro", ["Ctrl+Shift+L"]],
-            ["Esta guía", ["F1"]]]}]
+            ["Esta guía", ["F1"]]]},
+        {title: "Teleprompter", note: "mientras está abierto", glyph: "video", rows: [
+            ["Iniciar o pausar (también un clic en el texto)", ["Espacio"]], ["Más rápido o más lento", ["↑","↓"]],
+            ["Una línea atrás o adelante", ["←","→"]], ["Párrafo anterior o siguiente (como un clicker)", ["RePág","AvPág"]],
+            ["Volver al inicio", ["Inicio"]], ["Texto más grande o más pequeño", ["+","−"]], ["Espejo horizontal", ["M"]],
+            ["Pantalla completa", ["F11"]], ["Salir", ["Esc"]]]}]
     background: Rectangle {
         color: Theme.surface; radius: Theme.radiusPanel; border.color: Theme.line
         Rectangle { z: -1; anchors.fill: parent; anchors.margins: -1; anchors.topMargin: 4; anchors.bottomMargin: -10; radius: Theme.radiusPanel+2; color: Theme.shadow }

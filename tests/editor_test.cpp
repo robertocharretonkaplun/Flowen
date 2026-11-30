@@ -2414,6 +2414,122 @@ private slots:
         js("setOrientation('portrait'); setPageNumbers(true); setTitleHeader(false); setViewMode('edit')");
         QVERIFY(window->close());
     }
+    void teleprompterFlow() {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        notes::Store store(temp.filePath("teleprompter.sqlite3"));
+        QJsonArray content;
+        for (int i = 1; i <= 12; ++i)
+            content.append(Obj{{"type","paragraph"},{"text",QString::fromUtf8("Párrafo %1: hoy vamos a descubrir cómo una idea se convierte en un prototipo jugable.").arg(i)},
+                               {"spans",QJsonArray{Obj{{"start",0},{"end",7},{"style",1}}}}});
+        content.append(Obj{{"type","list"},{"text","Probar la escala"}});
+        const QString page = store.call("create_page",{{"title","Guion del video"},{"blocks",content}},"manual")["id"].toString();
+        Editor editor(store,QCoreApplication::applicationFilePath());
+        auto forget = qScopeGuard([] { QSettings(QSettings::defaultFormat(),QSettings::UserScope,"Flowen","Editor").remove("ui"); });
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend",&editor);
+        engine.load(QUrl::fromLocalFile(QStringLiteral(UI_SOURCE_DIR "/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(1400,900);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto js = [&](const QString &code) {
+            QQmlExpression e(qmlContext(window),window,code);
+            auto value = e.evaluate();
+            if (e.hasError()) QTest::qFail(qPrintable(e.error().toString()),__FILE__,__LINE__);
+            return value;
+        };
+        auto capture = [&](const QString &name) {
+            const auto dir = qEnvironmentVariable("FLOWEN_PREVIEW_DIR");
+            if (dir.isEmpty()) return;
+            QTest::qWait(400);
+            QVERIFY(window->grabWindow().save(QDir(dir).filePath(name+".png")));
+        };
+        auto find = [&](const QString &name) {
+            QQuickItem *item = nullptr;
+            [&] { QTRY_VERIFY((item = visibleItem(window->contentItem(),name)) && item->isVisible() && item->width() > 0); }();
+            return item;
+        };
+        auto centre = [](QQuickItem *it) { return it->mapToScene(it->boundingRect().center()).toPoint(); };
+        js(QString("selectPage('%1')").arg(page));
+        QTRY_COMPARE(js("currentId").toString(),page);
+
+        // The fourth view button opens it over the whole window; the menu bar steps aside.
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre(find("view-prompter")));
+        QTRY_VERIFY(js("prompterOpen").toBool());
+        QVERIFY(!js("menuBar.visible").toBool());
+        QCOMPARE(js("prompter.script.length").toInt(),14);                 // the title and 13 blocks
+        QCOMPARE(js("prompter.script[0].kind").toString(),QString("title"));
+        QVERIFY(js("prompter.script[1].html").toString().startsWith(QString::fromUtf8("<b>Párrafo</b>")));
+        QVERIFY(js("prompter.script[13].html").toString().startsWith(QString::fromUtf8("•")));
+        QCOMPARE(js("prompter.totalWords").toInt(),3+12*15+3);
+        QCOMPARE(js("prompter.wpm").toInt(),140);
+        QVERIFY(find("prompterTime")->property("text").toString().startsWith("Quedan "));
+        auto *view = find("prompterView");
+        QCOMPARE(view->property("contentY").toDouble(),0.);
+
+        // Espacio starts it (no countdown here) and it scrolls up; Espacio again pauses it.
+        js("prompter.countdown = false");
+        QTest::keyClick(window,Qt::Key_Space);
+        QTRY_VERIFY(js("prompter.playing").toBool());
+        QTRY_VERIFY(view->property("contentY").toDouble() > 5);
+        QTest::keyClick(window,Qt::Key_Space);
+        QTRY_VERIFY(!js("prompter.playing").toBool());
+        const double paused = view->property("contentY").toDouble();
+        QTest::qWait(300);
+        QCOMPARE(view->property("contentY").toDouble(),paused);
+        capture("teleprompter");
+        // ↑ and ↓ change the pace, kept for next time.
+        QTest::keyClick(window,Qt::Key_Up);
+        QTest::keyClick(window,Qt::Key_Up);
+        QTRY_COMPARE(js("prompter.wpm").toInt(),160);
+        QTest::keyClick(window,Qt::Key_Down);
+        QTRY_COMPARE(js("prompter.wpm").toInt(),150);
+        QCOMPARE(editor.preference("prompter/wpm").toInt(),150);
+        // Inicio goes back; AvPág brings the next paragraph to the guide, as a clicker does.
+        QTest::keyClick(window,Qt::Key_Home);
+        QTRY_COMPARE(view->property("contentY").toDouble(),0.);
+        QTest::keyClick(window,Qt::Key_PageDown);
+        QTRY_COMPARE(view->property("contentY").toDouble(),find("prompterLine-1")->y());
+        QTest::keyClick(window,Qt::Key_PageUp);
+        QTRY_COMPARE(view->property("contentY").toDouble(),0.);
+        // M mirrors it for a beam-splitter glass; + makes the text bigger.
+        QTest::keyClick(window,Qt::Key_M);
+        QTRY_VERIFY(js("prompter.mirrorX").toBool());
+        QTest::keyClick(window,Qt::Key_M);
+        const int size = js("prompter.size").toInt();
+        QTest::keyClick(window,Qt::Key_Plus);
+        QTRY_COMPARE(js("prompter.size").toInt(),size+4);
+        // With the countdown: 3, 2, 1 and then it runs.
+        js("prompter.countdown = true");
+        QTest::keyClick(window,Qt::Key_Space);
+        QTRY_COMPARE(js("prompter.counting").toInt(),3);
+        QTRY_VERIFY_WITH_TIMEOUT(js("prompter.playing").toBool(),6000);
+        QTest::keyClick(window,Qt::Key_Space);
+        QTRY_VERIFY(!js("prompter.playing").toBool());
+        // Esc leaves; the menu bar is back and the page shows the paragraph that was being read.
+        js("prompter.restart()");
+        QTRY_COMPARE(view->property("contentY").toDouble(),0.);
+        QTest::keyClick(window,Qt::Key_PageDown);
+        QTest::keyClick(window,Qt::Key_PageDown);
+        QTest::keyClick(window,Qt::Key_PageDown);
+        QTRY_COMPARE(js("prompter.blockAtGuide()").toInt(),2);
+        QTest::keyClick(window,Qt::Key_Escape);
+        QTRY_VERIFY(!js("prompterOpen").toBool());
+        QVERIFY(js("menuBar.visible").toBool());
+        QTRY_COMPARE(js("editIndex").toInt(),2);
+        // Ctrl+Shift+T starts it at the block being written.
+        js("blockRepeater.itemAt(8).focusAt(0)");
+        QTRY_COMPARE(js("editIndex").toInt(),8);
+        QTest::keyClick(window,Qt::Key_T,Qt::ControlModifier|Qt::ShiftModifier);
+        QTRY_VERIFY(js("prompterOpen").toBool());
+        QTRY_COMPARE(js("prompter.blockAtGuide()").toInt(),8);
+        QTest::keyClick(window,Qt::Key_Escape);
+        QTRY_VERIFY(!js("prompterOpen").toBool());
+        QVERIFY(window->close());
+    }
     void helpAboutFlow() {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
@@ -2455,8 +2571,8 @@ private slots:
         // F1 opens the guide: every shortcut in a table by topic, the new views included.
         QTest::keyClick(window,Qt::Key_F1);
         QTRY_VERIFY(js("helpDialog.opened").toBool());
-        QCOMPARE(js("helpDialog.sections.length").toInt(),5);
-        QCOMPARE(js("helpDialog.sections.reduce((n, s) => n + s.rows.length, 0)").toInt(),33);
+        QCOMPARE(js("helpDialog.sections.length").toInt(),6);
+        QCOMPARE(js("helpDialog.sections.reduce((n, s) => n + s.rows.length, 0)").toInt(),43);
         QVERIFY(js("helpDialog.sections.some(s => s.rows.some(r => r[0] === 'Diseño de página' && r[1][0] === 'Ctrl+Shift+D'))").toBool());
         capture("guia-atajos");
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,centre(find("helpClose")));

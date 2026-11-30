@@ -29,7 +29,7 @@
 <table>
   <tr>
     <td width="33%" valign="top"><b>Escribe sin fricción</b><br>Bloques, «/» para insertar, Markdown al escribir, enlaces entre páginas, plantillas y arrastrar para ordenar.</td>
-    <td width="33%" valign="top"><b>Maqueta como en Word</b><br>Diseño de página con hojas Carta o A4, márgenes y un PDF del mismo tamaño. Modo lectura para revisar sin cambiar nada.</td>
+    <td width="33%" valign="top"><b>Maqueta como en Word</b><br>Diseño de página con hojas Carta o A4, márgenes y un PDF del mismo tamaño. Modo lectura para revisar y un teleprompter para grabar.</td>
     <td width="33%" valign="top"><b>IA cuando la pides</b><br>Resume una página, crea bloques, mejora un párrafo o pregunta sobre tus notas con Claude o Codex. Nada entra en la página sin tu visto bueno.</td>
   </tr>
   <tr>
@@ -59,6 +59,7 @@ El instalador aún no tiene firma digital, así que Windows puede mostrar «Wind
 | Escribir con IA | **Ctrl+J**, o **Espacio** en un párrafo vacío |
 | Preguntar sobre tus notas | **Ctrl+Shift+P** |
 | Cambiar entre Edición, Lectura y Diseño de página | **Ctrl+Shift+E**, **R** o **D** |
+| Leer con teleprompter | **Ctrl+Shift+T** |
 | Buscar o reemplazar en la página | **Ctrl+F** o **Ctrl+H** |
 | Ver todos los atajos | **F1** |
 

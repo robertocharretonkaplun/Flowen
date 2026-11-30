@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Dialogs as Native
 import "markdown.js" as Markdown
+import "prompter.js" as Prompter
 
 ApplicationWindow {
     id: win
@@ -506,6 +507,34 @@ ApplicationWindow {
     onFindCaseChanged: findTimer.restart()
     onFindOpenChanged: findTimer.restart()
     Connections { target: titleInput; function onTextChanged() { if (win.findOpen) findTimer.restart() } }
+    // Teleprompter (Ctrl+Shift+T): the open page in large type scrolling at a reading pace, over the whole
+    // window or the whole screen. It starts at the block you were writing in; leaving it shows the page at
+    // the paragraph you had reached.
+    property bool prompterOpen: false
+    property int visibilityBefore: Window.Windowed
+    function openPrompter() {
+        if (!currentId || settingsShown || prompterOpen) return
+        flush()
+        findOpen = false
+        const numbers = []
+        for (let i = 0; i < blocks.count; ++i) numbers.push(outline[i] ? outline[i].number : 0)
+        prompter.script = Prompter.script(titleInput.text,draft(),numbers,"#8A6A12")
+        prompter.startIndex = editIndex
+        prompterOpen = true
+        prompter.begin()
+    }
+    function closePrompter(index) {
+        if (!prompterOpen) return
+        prompterOpen = false
+        if (prompter.fullScreen) setPrompterFullScreen(false)
+        if (index >= 0) Qt.callLater(function() { win.goToBlock(index) })
+    }
+    function setPrompterFullScreen(on) {
+        if (on) { visibilityBefore = win.visibility === Window.FullScreen ? Window.Windowed : win.visibility; win.showFullScreen() }
+        else if (visibilityBefore === Window.Maximized) win.showMaximized()
+        else win.showNormal()
+        prompter.fullScreen = on
+    }
     // Formato: what the menu does to the block being edited (editIndex) or to the selection.
     readonly property bool blockReady: !settingsShown && !!currentId && !locked && editIndex >= 0 && editIndex < blocks.count
     readonly property string blockKind: { structure; return blockReady ? blocks.get(editIndex).kind : "" }
@@ -1217,8 +1246,8 @@ ApplicationWindow {
     Timer { id: autosave; interval: 750; onTriggered: win.flush() }
     Timer { interval: 1000; repeat: true; running: win.active && win.initialized; onTriggered: win.poll() }
     // Ctrl+F finds in the open page (on Inicio, the page search); Ctrl+K is always the page search.
-    Shortcut { sequence: StandardKey.Find; onActivated: win.currentId && !win.settingsShown ? win.openFind(false) : win.focusSearch() }
-    Shortcut { sequence: "Ctrl+H"; enabled: !!win.currentId && !win.settingsShown; onActivated: win.openFind(true) }
+    Shortcut { sequence: StandardKey.Find; enabled: !win.prompterOpen; onActivated: win.currentId && !win.settingsShown ? win.openFind(false) : win.focusSearch() }
+    Shortcut { sequence: "Ctrl+H"; enabled: !!win.currentId && !win.settingsShown && !win.prompterOpen; onActivated: win.openFind(true) }
     Shortcut { sequences: [StandardKey.FindNext]; enabled: win.findOpen; onActivated: win.findStep(1) }
     Shortcut { sequences: [StandardKey.FindPrevious]; enabled: win.findOpen; onActivated: win.findStep(-1) }
     Shortcut { sequence: "F1"; onActivated: win.openHelp() }
@@ -1316,7 +1345,7 @@ ApplicationWindow {
                 ViewSwitch {
                     objectName: "viewSwitch"; visible: !!win.currentId
                     mode: win.viewMode
-                    onChosen: function(mode) { win.setViewMode(mode) }
+                    onChosen: function(mode) { if (mode === "prompter") win.openPrompter(); else win.setViewMode(mode) }
                 }
                 // ✦ AI over the whole page (PageAssist), next to the star, as Gemini in Google Docs.
                 UiButton {
@@ -1609,6 +1638,7 @@ ApplicationWindow {
                 Glyph { name: "book"; font.pixelSize: 13; color: Theme.muted }
                 Label { text: "Modo lectura: la página no se puede cambiar."; color: Theme.muted; font.pixelSize: 13 }
                 UiButton { objectName: "leaveReading"; symbol: "edit"; text: "Editar"; hint: "Volver a Edición (Ctrl+Shift+E)"; onClicked: win.setViewMode("edit") }
+                UiButton { objectName: "readingPrompter"; symbol: "video"; text: "Teleprompter"; quiet: true; hint: "Leer en voz alta con el texto subiendo solo (Ctrl+Shift+T)"; onClicked: win.openPrompter() }
             }
         }
     }
@@ -1805,6 +1835,14 @@ ApplicationWindow {
         height: implicitHeight
         visible: win.findOpen && !win.settingsShown && !!win.currentId && pageScroll.visible
         workspace: win
+    }
+    // The teleprompter, over everything (the menu bar hides while it is open).
+    Teleprompter {
+        id: prompter; objectName: "prompter"
+        anchors.fill: parent; z: 200
+        visible: win.prompterOpen
+        onCloseRequested: function(index) { win.closePrompter(index) }
+        onFullScreenRequested: function(on) { win.setPrompterFullScreen(on) }
     }
     // The ✦ panel, at the top right of the page area (above the comment cards), as Gemini in Google Docs.
     PageAssist {

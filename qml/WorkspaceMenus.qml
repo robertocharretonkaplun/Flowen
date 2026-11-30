@@ -13,6 +13,8 @@ MenuBar {
     readonly property bool page: !workspace.settingsShown && !!workspace.currentId
     readonly property bool caseReady: page && !workspace.locked && !!target && !!target.selectedText
     implicitHeight: 30
+    // The teleprompter takes the whole window.
+    visible: !workspace.prompterOpen
     leftPadding: 7
     spacing: 0
     background: Rectangle { color: Theme.base; Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.hover } }
@@ -149,6 +151,8 @@ MenuBar {
             action: Action { text: "Modo lectura"; shortcut: "Ctrl+Shift+R"; onTriggered: bar.workspace.setViewMode("read") } }
         UiMenuItem { objectName: "menuViewPage"; glyph: "page"; marked: bar.workspace.viewMode === "page"
             action: Action { text: "Diseño de página"; shortcut: "Ctrl+Shift+D"; onTriggered: bar.workspace.setViewMode("page") } }
+        UiMenuItem { objectName: "menuPrompter"; glyph: "video"; enabled: bar.page
+            action: Action { text: "Teleprompter"; shortcut: "Ctrl+Shift+T"; onTriggered: bar.workspace.openPrompter() } }
         PaperMenu { workspace: bar.workspace }
         UiMenuSeparator {}
         // Flowen's identity in its two versions, the usual Claro and Oscuro, or those as Windows is.
